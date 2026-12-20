@@ -1,0 +1,274 @@
+import { AppError } from "@/core/errors";
+import { ok } from "@/core/http";
+import type { BatchService } from "@/services/batch.service";
+import type { BotService } from "@/services/bot.service";
+import type { GateService } from "@/services/gate.service";
+import type { LeaderboardService } from "@/services/leaderboard.service";
+
+export type BotController = {
+  readonly register: (body: unknown) => Promise<Response>;
+  readonly gates: () => Promise<Response>;
+  readonly profile: (telegramId: string) => Promise<Response>;
+  readonly plans: () => Response;
+  readonly check: (body: unknown) => Promise<Response>;
+  readonly streamBatch: (body: unknown) => Promise<Response>;
+  readonly createBatch: (body: unknown) => Promise<Response>;
+  readonly batchDetail: (telegramId: string, batchId: number) => Promise<Response>;
+  readonly recentBatches: (telegramId: string, limit: number) => Promise<Response>;
+  readonly proxies: (telegramId: string, limit: number) => Promise<Response>;
+  readonly addProxy: (body: unknown) => Promise<Response>;
+  readonly deleteProxy: (telegramId: string, proxyId: number) => Promise<Response>;
+  readonly redeem: (body: unknown) => Promise<Response>;
+  readonly createRedeemCode: (body: unknown) => Promise<Response>;
+  readonly listRedeemCodes: (limit: number) => Promise<Response>;
+  readonly deleteRedeemCode: (code: string) => Promise<Response>;
+  readonly leaderboard: (scope: string, limit: number) => Promise<Response>;
+  readonly dailyWinner: () => Promise<Response>;
+  readonly adminStats: () => Promise<Response>;
+  readonly setBanned: (body: unknown) => Promise<Response>;
+  readonly broadcastTargets: () => Promise<Response>;
+};
+
+function asRecord(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new AppError("BAD_REQUEST", "Expected a JSON object body");
+  }
+  return value as Record<string, unknown>;
+}
+
+function requireString(record: Record<string, unknown>, key: string): string {
+  const value = record[key];
+  if (typeof value !== "string" || !value.trim()) {
+    throw new AppError("BAD_REQUEST", `${key} is required`);
+  }
+  return value.trim();
+}
+
+function optionalString(record: Record<string, unknown>, key: string): string | undefined {
+  const value = record[key];
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+  if (typeof value !== "string") {
+    throw new AppError("BAD_REQUEST", `${key} must be a string`);
+  }
+  const trimmed = value.trim();
+  return trimmed ? trimmed : undefined;
+}
+
+function requireNumber(record: Record<string, unknown>, key: string): number {
+  const value = record[key];
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    throw new AppError("BAD_REQUEST", `${key} must be a number`);
+  }
+  return value;
+}
+
+function requireStringArray(record: Record<string, unknown>, key: string): string[] {
+  const value = record[key];
+  if (!Array.isArray(value) || value.some((item) => typeof item !== "string")) {
+    throw new AppError("BAD_REQUEST", `${key} must be an array of strings`);
+  }
+  return value as string[];
+}
+
+export function createBotController(
+  service: BotService,
+  batches: BatchService,
+  leaderboards: LeaderboardService,
+  gates: GateService,
+): BotController {
+  return {
+    async gates() {
+      return ok(await gates.listGates());
+    },
+
+    async register(body) {
+      const record = asRecord(body);
+      const profile = await service.register({
+        telegramId: requireString(record, "telegramId"),
+        username: optionalString(record, "username"),
+        firstName: optionalString(record, "firstName"),
+        lastName: optionalString(record, "lastName"),
+        photoUrl: optionalString(record, "photoUrl"),
+      });
+      return ok(profile);
+    },
+
+    async profile(telegramId) {
+      return ok(await service.profile(telegramId));
+    },
+
+    plans() {
+      return ok(service.plans());
+    },
+
+    async check(body) {
+      const record = asRecord(body);
+      const telegramId = requireString(record, "telegramId");
+      await service.profile(telegramId);
+      return ok(
+        await gates.check(
+          requireString(record, "gateId"),
+          requireString(record, "card"),
+          optionalString(record, "proxy"),
+        ),
+      );
+    },
+
+    async streamBatch(body) {
+      const record = asRecord(body);
+      const telegramId = requireString(record, "telegramId");
+      const gateId = requireString(record, "gateId");
+      const cards = requireStringArray(record, "cards");
+      const proxy = optionalString(record, "proxy");
+
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          let closed = false;
+          const finish = () => {
+            if (closed) return;
+            closed = true;
+            try {
+              controller.close();
+            } catch {
+              void 0;
+            }
+          };
+          const send = (progress: unknown) => {
+            if (closed) return;
+            try {
+              controller.enqueue(encoder.encode(`${JSON.stringify(progress)}\n`));
+            } catch {
+              closed = true;
+            }
+          };
+          void batches
+            .stream(telegramId, { gateId, proxy, cards }, send)
+            .then(finish)
+            .catch((error: unknown) => {
+              const message = error instanceof Error ? error.message : "BATCH_FAILED";
+              send({ error: message });
+              finish();
+            });
+        },
+      });
+
+      return new Response(stream, {
+        headers: {
+          "content-type": "application/x-ndjson",
+          "cache-control": "no-store",
+        },
+      });
+    },
+
+    async createBatch(body) {
+      const record = asRecord(body);
+      const batch = await batches.create(requireString(record, "telegramId"), {
+        gateId: requireString(record, "gateId"),
+        site: optionalString(record, "site"),
+        proxy: optionalString(record, "proxy"),
+        cards: requireStringArray(record, "cards"),
+      });
+      return ok(batch, 202);
+    },
+
+    async batchDetail(telegramId, batchId) {
+      return ok(await batches.detail(telegramId, batchId));
+    },
+
+    async recentBatches(telegramId, limit) {
+      return ok(await batches.recent(telegramId, limit));
+    },
+
+    async proxies(telegramId, limit) {
+      return ok(await service.proxies(telegramId, limit));
+    },
+
+    async addProxy(body) {
+      const record = asRecord(body);
+      const proxy = await service.addProxy(requireString(record, "telegramId"), {
+        label: optionalString(record, "label"),
+        host: requireString(record, "host"),
+        port: requireNumber(record, "port"),
+        username: optionalString(record, "username"),
+        password: optionalString(record, "password"),
+        type: optionalString(record, "type") ?? "http",
+      });
+      return ok(proxy, 201);
+    },
+
+    async deleteProxy(telegramId, proxyId) {
+      const deleted = await service.deleteProxy(telegramId, proxyId);
+      if (!deleted) {
+        throw new AppError("NOT_FOUND", `Proxy ${proxyId} not found`);
+      }
+      return ok({ deleted: true });
+    },
+
+    async redeem(body) {
+      const record = asRecord(body);
+      return ok(
+        await service.redeem(requireString(record, "telegramId"), requireString(record, "code")),
+      );
+    },
+
+    async createRedeemCode(body) {
+      const record = asRecord(body);
+      const created = await service.generateRedeemCode({
+        plan: requireString(record, "plan"),
+        days: requireNumber(record, "days"),
+        maxUses: record.maxUses === undefined ? 1 : requireNumber(record, "maxUses"),
+      });
+      return ok(created, 201);
+    },
+
+    async listRedeemCodes(limit) {
+      return ok(await service.listRedeemCodes(limit));
+    },
+
+    async deleteRedeemCode(code) {
+      const result = await service.deleteRedeemCode(code);
+      if (!result.deleted) {
+        throw new AppError("NOT_FOUND", `Redeem code ${code} not found`);
+      }
+      return ok(result);
+    },
+
+    async leaderboard(scope, limit) {
+      if (scope === "daily") {
+        return ok(await leaderboards.daily(limit));
+      }
+      if (scope === "all" || scope === "alltime") {
+        return ok(await leaderboards.allTime(limit));
+      }
+      throw new AppError("BAD_REQUEST", "scope must be all or daily");
+    },
+
+    async dailyWinner() {
+      return ok(await leaderboards.dailyWinner());
+    },
+
+    async adminStats() {
+      return ok(await service.adminStats());
+    },
+
+    async setBanned(body) {
+      const record = asRecord(body);
+      const banned = record.banned;
+      if (typeof banned !== "boolean") {
+        throw new AppError("BAD_REQUEST", "banned must be a boolean");
+      }
+      const updated = await service.setBanned(requireString(record, "telegramId"), banned);
+      if (!updated) {
+        throw new AppError("NOT_FOUND", "User is not registered");
+      }
+      return ok({ telegramId: record.telegramId, banned });
+    },
+
+    async broadcastTargets() {
+      return ok(await service.allTelegramIds());
+    },
+  };
+}
