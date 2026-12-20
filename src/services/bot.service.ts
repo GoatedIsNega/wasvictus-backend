@@ -26,6 +26,9 @@ export type BotService = {
   readonly proxies: (telegramId: string, limit: number) => Promise<readonly UserProxy[]>;
   readonly addProxy: (telegramId: string, input: Omit<AddProxyInput, "userId">) => Promise<UserProxy>;
   readonly deleteProxy: (telegramId: string, proxyId: number) => Promise<boolean>;
+  readonly setProxyEnabled: (telegramId: string, enabled: boolean) => Promise<number>;
+  readonly clearProxies: (telegramId: string) => Promise<number>;
+  readonly activeProxy: (telegramId: string) => Promise<string | null>;
   readonly redeem: (telegramId: string, code: string) => Promise<RedeemOutcome>;
   readonly generateRedeemCode: (input: NewRedeemCodeInput) => Promise<RedeemCode>;
   readonly listRedeemCodes: (limit: number) => Promise<readonly RedeemCode[]>;
@@ -97,6 +100,23 @@ export function createBotService(
     async deleteProxy(telegramId, proxyId) {
       const user = await requireUser(telegramId);
       return accounts.deleteProxy(user.id, proxyId);
+    },
+
+    async setProxyEnabled(telegramId, enabled) {
+      const user = await requireUser(telegramId);
+      return accounts.setProxiesStatus(user.id, enabled ? "valid" : "disabled");
+    },
+
+    async clearProxies(telegramId) {
+      const user = await requireUser(telegramId);
+      return accounts.deleteAllProxies(user.id);
+    },
+
+    async activeProxy(telegramId) {
+      const user = await requireUser(telegramId);
+      const saved = await accounts.listProxies(user.id, 100);
+      const live = saved.find((proxy) => proxy.status === "valid");
+      return live ? live.url : null;
     },
 
     async redeem(telegramId, code) {

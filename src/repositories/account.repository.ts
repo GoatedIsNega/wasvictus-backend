@@ -13,6 +13,7 @@ type ProxyRow = {
   host: string;
   port: number;
   username: string | null;
+  password: string | null;
   type: string;
   status: string;
   created_at: Date;
@@ -33,6 +34,8 @@ export type AccountRepository = {
   readonly findProxy: (userId: number, proxyId: number) => Promise<UserProxy | null>;
   readonly addProxy: (input: AddProxyInput) => Promise<UserProxy>;
   readonly deleteProxy: (userId: number, proxyId: number) => Promise<boolean>;
+  readonly setProxiesStatus: (userId: number, status: string) => Promise<number>;
+  readonly deleteAllProxies: (userId: number) => Promise<number>;
   readonly redeem: (userId: number, code: string) => Promise<RedeemOutcome>;
   readonly createRedeemCode: (input: CreateRedeemCodeInput) => Promise<RedeemCode>;
   readonly listRedeemCodes: (limit: number) => Promise<readonly RedeemCode[]>;
@@ -40,6 +43,10 @@ export type AccountRepository = {
 };
 
 function toProxy(row: ProxyRow): UserProxy {
+  const auth =
+    row.username !== null && row.username !== ""
+      ? `${encodeURIComponent(row.username)}${row.password !== null && row.password !== "" ? `:${encodeURIComponent(row.password)}` : ""}@`
+      : "";
   return {
     id: row.id,
     label: row.label,
@@ -48,6 +55,7 @@ function toProxy(row: ProxyRow): UserProxy {
     username: row.username,
     type: row.type,
     status: row.status,
+    url: `${row.type}://${auth}${row.host}:${row.port}`,
     createdAt: row.created_at.toISOString(),
   };
 }
@@ -69,7 +77,7 @@ export function createAccountRepository(sql: Database): AccountRepository {
   return {
     async listProxies(userId, limit) {
       const rows = await sql<ProxyRow[]>`
-        select id, label, host, port, username, type, status, created_at
+        select id, label, host, port, username, password, type, status, created_at
         from user_proxies
         where user_id = ${userId}
         order by created_at desc, id desc
@@ -80,7 +88,7 @@ export function createAccountRepository(sql: Database): AccountRepository {
 
     async findProxy(userId, proxyId) {
       const rows = await sql<ProxyRow[]>`
-        select id, label, host, port, username, type, status, created_at
+        select id, label, host, port, username, password, type, status, created_at
         from user_proxies
         where id = ${proxyId} and user_id = ${userId}
         limit 1
@@ -91,7 +99,7 @@ export function createAccountRepository(sql: Database): AccountRepository {
 
     async addProxy(input) {
       const rows = await sql<ProxyRow[]>`
-        insert into user_proxies (user_id, label, host, port, username, password, type, updated_at)
+        insert into user_proxies (user_id, label, host, port, username, password, type, status, updated_at)
         values (
           ${input.userId},
           ${input.label ?? null},
@@ -100,14 +108,16 @@ export function createAccountRepository(sql: Database): AccountRepository {
           ${input.username ?? null},
           ${input.password ?? null},
           ${input.type},
+          'disabled',
           now()
         )
         on conflict (user_id, host, port, coalesce(username, '')) do update set
           label = coalesce(excluded.label, user_proxies.label),
           password = coalesce(excluded.password, user_proxies.password),
           type = excluded.type,
+          status = user_proxies.status,
           updated_at = now()
-        returning id, label, host, port, username, type, status, created_at
+        returning id, label, host, port, username, password, type, status, created_at
       `;
       const row = rows[0];
       if (!row) {
@@ -121,6 +131,21 @@ export function createAccountRepository(sql: Database): AccountRepository {
         delete from user_proxies where id = ${proxyId} and user_id = ${userId} returning id
       `;
       return rows.length > 0;
+    },
+
+    async setProxiesStatus(userId, status) {
+      const rows = await sql<{ id: number }[]>`
+        update user_proxies set status = ${status}, updated_at = now()
+        where user_id = ${userId} returning id
+      `;
+      return rows.length;
+    },
+
+    async deleteAllProxies(userId) {
+      const rows = await sql<{ id: number }[]>`
+        delete from user_proxies where user_id = ${userId} returning id
+      `;
+      return rows.length;
     },
 
     async redeem(userId, code) {

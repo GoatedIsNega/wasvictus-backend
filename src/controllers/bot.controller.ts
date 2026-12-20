@@ -18,6 +18,9 @@ export type BotController = {
   readonly proxies: (telegramId: string, limit: number) => Promise<Response>;
   readonly addProxy: (body: unknown) => Promise<Response>;
   readonly deleteProxy: (telegramId: string, proxyId: number) => Promise<Response>;
+  readonly setProxyEnabled: (body: unknown) => Promise<Response>;
+  readonly clearProxies: (body: unknown) => Promise<Response>;
+  readonly activeProxy: (telegramId: string) => Promise<Response>;
   readonly redeem: (body: unknown) => Promise<Response>;
   readonly createRedeemCode: (body: unknown) => Promise<Response>;
   readonly listRedeemCodes: (limit: number) => Promise<Response>;
@@ -107,11 +110,12 @@ export function createBotController(
       const record = asRecord(body);
       const telegramId = requireString(record, "telegramId");
       await service.profile(telegramId);
+      const proxy = optionalString(record, "proxy") ?? (await service.activeProxy(telegramId));
       return ok(
         await gates.check(
           requireString(record, "gateId"),
           requireString(record, "card"),
-          optionalString(record, "proxy"),
+          proxy ?? undefined,
         ),
       );
     },
@@ -121,7 +125,7 @@ export function createBotController(
       const telegramId = requireString(record, "telegramId");
       const gateId = requireString(record, "gateId");
       const cards = requireStringArray(record, "cards");
-      const proxy = optionalString(record, "proxy");
+      const proxy = optionalString(record, "proxy") ?? (await service.activeProxy(telegramId));
 
       const encoder = new TextEncoder();
       const stream = new ReadableStream<Uint8Array>({
@@ -145,7 +149,7 @@ export function createBotController(
             }
           };
           void batches
-            .stream(telegramId, { gateId, proxy, cards }, send)
+            .stream(telegramId, { gateId, proxy: proxy ?? undefined, cards }, send)
             .then(finish)
             .catch((error: unknown) => {
               const message = error instanceof Error ? error.message : "BATCH_FAILED";
@@ -165,10 +169,11 @@ export function createBotController(
 
     async createBatch(body) {
       const record = asRecord(body);
-      const batch = await batches.create(requireString(record, "telegramId"), {
+      const telegramId = requireString(record, "telegramId");
+      const batch = await batches.create(telegramId, {
         gateId: requireString(record, "gateId"),
         site: optionalString(record, "site"),
-        proxy: optionalString(record, "proxy"),
+        proxy: optionalString(record, "proxy") ?? (await service.activeProxy(telegramId)) ?? undefined,
         cards: requireStringArray(record, "cards"),
       });
       return ok(batch, 202);
@@ -205,6 +210,26 @@ export function createBotController(
         throw new AppError("NOT_FOUND", `Proxy ${proxyId} not found`);
       }
       return ok({ deleted: true });
+    },
+
+    async setProxyEnabled(body) {
+      const record = asRecord(body);
+      const enabled = record.enabled;
+      if (typeof enabled !== "boolean") {
+        throw new AppError("BAD_REQUEST", "enabled must be a boolean");
+      }
+      const updated = await service.setProxyEnabled(requireString(record, "telegramId"), enabled);
+      return ok({ enabled, updated });
+    },
+
+    async clearProxies(body) {
+      const record = asRecord(body);
+      const removed = await service.clearProxies(requireString(record, "telegramId"));
+      return ok({ removed });
+    },
+
+    async activeProxy(telegramId) {
+      return ok({ proxy: await service.activeProxy(telegramId) });
     },
 
     async redeem(body) {

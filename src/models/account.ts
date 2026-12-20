@@ -6,6 +6,7 @@ export type UserProxy = {
   readonly username: string | null;
   readonly type: string;
   readonly status: string;
+  readonly url: string;
   readonly createdAt: string;
 };
 
