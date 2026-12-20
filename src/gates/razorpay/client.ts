@@ -97,9 +97,7 @@ function createRequester(fetchImpl: typeof fetch, proxyUrl: string | undefined) 
     if (!proxyUrl) {
       return fetchImpl(input, init);
     }
-    const request = new Request(input, init);
-    (request as unknown as Record<string, unknown>).proxy = proxyUrl;
-    return fetchImpl(request);
+    return fetchImpl(input, { ...init, proxy: proxyUrl } as RequestInit & { proxy: string });
   };
 }
 

@@ -15,6 +15,29 @@ export type GateService = {
   readonly listGates: () => Promise<readonly GateInfo[]>;
 };
 
+const transientAttempts = 3;
+const transientDelayMs = 350;
+
+function isTransient(response: string): boolean {
+  const normalized = response.toUpperCase();
+  return (
+    normalized.includes("GATE REQUEST FAILED") ||
+    normalized.includes("ADD TO CART FAILED") ||
+    normalized.includes("PROCESSING_UNKNOWN") ||
+    normalized.includes("PROCESSING_STUCK") ||
+    normalized.includes("SESSION_TOKEN_EMPTY") ||
+    normalized.includes("CHECKOUT PAGE UNAVAILABLE") ||
+    normalized.includes("SITE_UNREACHABLE") ||
+    normalized.includes("INVALID PAYMENT METHOD RESPONSE") ||
+    normalized.includes("INVALID CHECKOUT RESPONSE") ||
+    normalized.includes("INVALID SUBSCRIPTION RESPONSE")
+  );
+}
+
+function sleep(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
 export function createGateService(
   gateRepository: GateRepository,
   responseRepository: GateResponseRepository,
@@ -57,13 +80,27 @@ export function createGateService(
         return response;
       }
 
-      const result = await gate.check({
+      let result = await gate.check({
         cc,
         card: cardResult.card,
         proxy,
         parsedProxy: proxyResult?.ok ? proxyResult.proxy : undefined,
         fetch,
       });
+      for (
+        let attempt = 1;
+        attempt < transientAttempts && result.status === "error" && isTransient(result.response);
+        attempt += 1
+      ) {
+        await sleep(transientDelayMs * attempt);
+        result = await gate.check({
+          cc,
+          card: cardResult.card,
+          proxy,
+          parsedProxy: proxyResult?.ok ? proxyResult.proxy : undefined,
+          fetch,
+        });
+      }
       const timetaken = formatTimetaken(performance.now() - startedAt);
       const bin = await bins.find(cardResult.card.number.slice(0, 6));
 

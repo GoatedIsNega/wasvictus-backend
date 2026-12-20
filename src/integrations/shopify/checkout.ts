@@ -62,9 +62,7 @@ export function createSession(site: string, proxyUrl: string | undefined, native
 
   const sendOnce = async (url: string, init: RequestInit): Promise<Response> => {
     if (proxyUrl) {
-      const built = new Request(url, init);
-      (built as unknown as Record<string, unknown>).proxy = proxyUrl;
-      return nativeFetch(built);
+      return nativeFetch(url, { ...init, proxy: proxyUrl } as RequestInit & { proxy: string });
     }
     return nativeFetch(url, init);
   };

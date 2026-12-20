@@ -75,9 +75,7 @@ export const gate: GateModule = {
       if (!proxyUrl) {
         return nativeFetch(input, init);
       }
-      const request = new Request(input, init);
-      (request as unknown as Record<string, unknown>).proxy = proxyUrl;
-      return nativeFetch(request);
+      return nativeFetch(input, { ...init, proxy: proxyUrl } as RequestInit & { proxy: string });
     };
 
     try {
