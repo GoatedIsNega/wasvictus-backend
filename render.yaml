@@ -12,7 +12,7 @@ services:
       - key: LOG_LEVEL
         value: info
       - key: DISABLED_GATES
-        value: razorpay
+        value: paypal-7-99
       - key: DATABASE_POOL_MAX
         value: "10"
       - key: BATCH_CONCURRENCY

@@ -16,10 +16,10 @@ export function createGateRepository(
 
   return {
     async loadGate(gateName, variant) {
-      if (disabledGates.includes(gateName)) {
+      const identifier = `${gateName}-${variant}`;
+      if (disabledGates.includes(gateName) || disabledGates.includes(identifier)) {
         return null;
       }
-      const identifier = `${gateName}-${variant}`;
       const cached = cache.get(identifier);
       if (cached) {
         return cached;
@@ -55,7 +55,7 @@ export function createGateRepository(
         const separatorIndex = id.indexOf("-");
         if (separatorIndex === -1) continue;
         const name = id.slice(0, separatorIndex);
-        if (disabledGates.includes(name)) continue;
+        if (disabledGates.includes(name) || disabledGates.includes(id)) continue;
         const loaded: unknown = await import(join(gatesDir, normalized));
         const module = toGateModule(loaded, id);
         enabled.push({

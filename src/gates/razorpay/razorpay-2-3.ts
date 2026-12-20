@@ -134,18 +134,27 @@ export const gate: GateModule = {
     };
 
     try {
-      const form = new FormData();
-      form.append("quantity", "1");
-      form.append("add-to-cart", productId);
-
-      const addResponse = await proxiedFetch(productUrl, {
-        method: "POST",
+      const cartSeed = await proxiedFetch(`${baseUrl}/wp-json/wc/store/v1/cart`, {
         headers: browserHeaders({
-          origin: baseUrl,
+          accept: "application/json",
           referer: productUrl,
         }),
-        body: form,
-        redirect: "follow",
+      });
+      mergeCookies(jar, cartSeed.headers);
+      await cartSeed.text();
+      const seedNonce = cartSeed.headers.get("nonce") ?? "";
+
+      const addResponse = await proxiedFetch(`${baseUrl}/wp-json/wc/store/v1/cart/add-item`, {
+        method: "POST",
+        headers: browserHeaders({
+          accept: "application/json",
+          "content-type": "application/json",
+          nonce: seedNonce,
+          origin: baseUrl,
+          referer: productUrl,
+          cookie: cookieHeader(jar),
+        }),
+        body: JSON.stringify({ id: Number(productId), quantity: 1 }),
       });
       mergeCookies(jar, addResponse.headers);
       await addResponse.text();

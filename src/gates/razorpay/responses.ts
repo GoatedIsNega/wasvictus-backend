@@ -1,7 +1,7 @@
 import type { GateResponses, GateResult } from "@/models/gate";
 
 export const responses: GateResponses = {
-  charged: (response = "Charged ₹500") => ({ response, status: "charged" }),
+  charged: (response = "Charged ₹2.3") => ({ response, status: "charged" }),
   approved: (response = "Approved") => ({ response, status: "approved" }),
   declined: (response = "Declined") => ({ response, status: "declined" }),
   error: (response = "Error") => ({ response, status: "error" }),
