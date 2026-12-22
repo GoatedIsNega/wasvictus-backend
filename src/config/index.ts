@@ -10,6 +10,8 @@ const envSchema = z.object({
   DATABASE_POOL_MAX: z.coerce.number().int().positive().default(10),
   BOT_API_KEY: z.string().min(1),
   BATCH_CONCURRENCY: z.coerce.number().int().positive().default(5),
+  FDM_KEY: z.string().optional(),
+  TEMP_MAIL_DOMAIN: z.string().default("inboxlumo.com"),
 });
 
 export type AppConfig = {
@@ -22,6 +24,8 @@ export type AppConfig = {
   readonly databasePoolMax: number;
   readonly botApiKey: string;
   readonly batchConcurrency: number;
+  readonly fdmKey?: string;
+  readonly tempMailDomain: string;
 };
 
 export function loadConfig(source: Record<string, string | undefined> = Bun.env): AppConfig {
@@ -46,5 +50,7 @@ export function loadConfig(source: Record<string, string | undefined> = Bun.env)
     databasePoolMax: parsed.data.DATABASE_POOL_MAX,
     botApiKey: parsed.data.BOT_API_KEY,
     batchConcurrency: parsed.data.BATCH_CONCURRENCY,
+    fdmKey: parsed.data.FDM_KEY,
+    tempMailDomain: parsed.data.TEMP_MAIL_DOMAIN,
   };
 }

@@ -1,4 +1,5 @@
 import { AppError } from "@/core/errors";
+import type { ProxyChecker } from "@/integrations/proxy-check";
 import type {
   AddProxyInput,
   NewRedeemCodeInput,
@@ -6,6 +7,7 @@ import type {
   RedeemOutcome,
   UserProxy,
 } from "@/models/account";
+import pLimit from "p-limit";
 import type { BotProfile, BotUser, RegisterUserInput } from "@/models/bot-user";
 import type { Plan } from "@/models/subscription";
 import { findPlan, plans } from "@/models/subscription";
@@ -29,6 +31,10 @@ export type BotService = {
   readonly setProxyEnabled: (telegramId: string, enabled: boolean) => Promise<number>;
   readonly clearProxies: (telegramId: string) => Promise<number>;
   readonly activeProxy: (telegramId: string) => Promise<string | null>;
+  readonly recheckProxies: (
+    telegramId: string,
+    proxyId?: number,
+  ) => Promise<readonly UserProxy[]>;
   readonly redeem: (telegramId: string, code: string) => Promise<RedeemOutcome>;
   readonly generateRedeemCode: (input: NewRedeemCodeInput) => Promise<RedeemCode>;
   readonly listRedeemCodes: (limit: number) => Promise<readonly RedeemCode[]>;
@@ -56,7 +62,16 @@ function generateCode(): string {
 export function createBotService(
   users: UserRepository,
   accounts: AccountRepository,
+  proxyChecker: ProxyChecker,
+  proxyConcurrency = 8,
 ): BotService {
+  const activeProxyCache = new Map<string, { url: string | null; expiresAt: number }>();
+  const activeProxyTtlMs = 3000;
+
+  const invalidateActiveProxy = (telegramId: string): void => {
+    activeProxyCache.delete(telegramId);
+  };
+
   const requireUser = async (telegramId: string): Promise<BotUser> => {
     const user = await users.findByTelegramId(telegramId);
     if (!user) {
@@ -74,12 +89,14 @@ export function createBotService(
     },
 
     async profile(telegramId) {
-      const user = await requireUser(telegramId);
-      await users.touch(user.id);
       const profile = await users.profile(telegramId);
       if (!profile) {
         throw new AppError("NOT_FOUND", "User is not registered");
       }
+      if (!profile.user.isActive) {
+        throw new AppError("FORBIDDEN", "User is disabled");
+      }
+      void users.touch(profile.user.id).catch(() => undefined);
       return profile;
     },
 
@@ -94,29 +111,64 @@ export function createBotService(
 
     async addProxy(telegramId, input) {
       const user = await requireUser(telegramId);
+      invalidateActiveProxy(telegramId);
       return accounts.addProxy({ ...input, userId: user.id });
     },
 
     async deleteProxy(telegramId, proxyId) {
       const user = await requireUser(telegramId);
+      invalidateActiveProxy(telegramId);
       return accounts.deleteProxy(user.id, proxyId);
     },
 
     async setProxyEnabled(telegramId, enabled) {
       const user = await requireUser(telegramId);
+      invalidateActiveProxy(telegramId);
       return accounts.setProxiesStatus(user.id, enabled ? "valid" : "disabled");
     },
 
     async clearProxies(telegramId) {
       const user = await requireUser(telegramId);
+      invalidateActiveProxy(telegramId);
       return accounts.deleteAllProxies(user.id);
     },
 
     async activeProxy(telegramId) {
+      const cached = activeProxyCache.get(telegramId);
+      if (cached && cached.expiresAt > Date.now()) {
+        return cached.url;
+      }
+      invalidateActiveProxy(telegramId);
       const user = await requireUser(telegramId);
       const saved = await accounts.listProxies(user.id, 100);
       const live = saved.find((proxy) => proxy.status === "valid");
-      return live ? live.url : null;
+      const url = live ? live.url : null;
+      activeProxyCache.set(telegramId, { url, expiresAt: Date.now() + activeProxyTtlMs });
+      return url;
+    },
+
+    async recheckProxies(telegramId, proxyId) {
+      const user = await requireUser(telegramId);
+      const saved = await accounts.listProxies(user.id, 100);
+      const targets =
+        proxyId === undefined ? saved : saved.filter((proxy) => proxy.id === proxyId);
+      const limit = pLimit(proxyConcurrency);
+      await Promise.all(
+        targets.map((proxy) =>
+          limit(async () => {
+            const result = await proxyChecker.check(proxy.url);
+            const status = result.ok ? "valid" : "disabled";
+            await accounts.updateProxyResult(
+              user.id,
+              proxy.id,
+              status,
+              result.latencyMs,
+              result.ok ? result.ip : "",
+            );
+          }),
+        ),
+      );
+      return accounts.listProxies(user.id, 100);
     },
 
     async redeem(telegramId, code) {

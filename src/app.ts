@@ -1,6 +1,7 @@
 import { Elysia } from "elysia";
 import type { AppConfig } from "@/config";
 import { createBotController } from "@/controllers/bot.controller";
+import { createCheckouterController } from "@/controllers/checkouter.controller";
 import { createGateController } from "@/controllers/gate.controller";
 import { createDatabase } from "@/core/database";
 import { createLogger } from "@/core/logger";
@@ -11,6 +12,7 @@ import { createBatchRepository } from "@/repositories/batch.repository";
 import { createGateRepository } from "@/repositories/gate.repository";
 import { createGateResponseRepository } from "@/repositories/gate-response.repository";
 import { createBinLookup } from "@/integrations/bin-lookup";
+import { createProxyChecker } from "@/integrations/proxy-check";
 import { createHitNotifier } from "@/integrations/hit-notifier";
 import { createLeaderboardRepository } from "@/repositories/leaderboard.repository";
 import { createSubscriptionRepository } from "@/repositories/subscription.repository";
@@ -19,6 +21,7 @@ import { createHealthRoutes } from "@/routes/health.routes";
 import { createV1Routes } from "@/routes/v1";
 import { createBatchService } from "@/services/batch.service";
 import { createBotService } from "@/services/bot.service";
+import { createCheckouterService } from "@/services/checkouter.service";
 import { createGateService } from "@/services/gate.service";
 import { createLeaderboardService } from "@/services/leaderboard.service";
 
@@ -54,8 +57,9 @@ export function createApp(config: AppConfig) {
   const leaderboardRepository = createLeaderboardRepository(sql);
 
   const gateController = createGateController(gateService);
+  const checkouterController = createCheckouterController(createCheckouterService());
   const botController = createBotController(
-    createBotService(userRepository, accountRepository),
+    createBotService(userRepository, accountRepository, createProxyChecker()),
     createBatchService(
       userRepository,
       batchRepository,
@@ -72,5 +76,5 @@ export function createApp(config: AppConfig) {
     .use(requestLogger(logger))
     .use(errorHandler(logger))
     .use(createHealthRoutes())
-    .use(createV1Routes(gateController, botController, config.botApiKey));
+    .use(createV1Routes(gateController, checkouterController, botController, config.botApiKey));
 }

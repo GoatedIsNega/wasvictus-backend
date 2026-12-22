@@ -80,6 +80,8 @@ export function createGateService(
         return response;
       }
 
+      const binPromise = bins.find(cardResult.card.number.slice(0, 6));
+
       let result = await gate.check({
         cc,
         card: cardResult.card,
@@ -102,7 +104,7 @@ export function createGateService(
         });
       }
       const timetaken = formatTimetaken(performance.now() - startedAt);
-      const bin = await bins.find(cardResult.card.number.slice(0, 6));
+      const bin = await binPromise;
 
       const response: GateResponse = {
         cc,

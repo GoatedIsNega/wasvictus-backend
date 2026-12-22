@@ -16,6 +16,16 @@ export type ProxyValidationResult =
 
 const protocols: readonly ProxyProtocol[] = ["http", "https", "socks5", "socks4"];
 
+const schemeAliases: Readonly<Record<string, ProxyProtocol>> = {
+  http: "http",
+  https: "https",
+  socks: "socks5",
+  socks5: "socks5",
+  socks5h: "socks5",
+  socks4: "socks4",
+  socks4a: "socks4",
+};
+
 function isValidPort(value: string): boolean {
   if (!/^\d+$/.test(value)) {
     return false;
@@ -32,7 +42,7 @@ function isValidHost(host: string): boolean {
     return host.split(".").every((octet) => Number(octet) >= 0 && Number(octet) <= 255);
   }
   if (host.includes(":")) {
-    return host.length > 2 && !host.startsWith(":") && !host.endsWith(":");
+    return /^[0-9a-fA-F:.]+$/.test(host) && host.length >= 2 && host.includes(":") && !host.endsWith(":") && !host.endsWith("::");
   }
   return /^[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?$/.test(host) && host.length <= 253;
 }
@@ -56,85 +66,180 @@ function buildProxy(
     username,
     password,
     url: `${protocol}://${auth}${hostForUrl}:${port}`,
-    hostPort: `${host}:${port}`,
+    hostPort: `${hostForUrl}:${port}`,
   };
 }
 
-function parseUrlForm(input: string): ProxyValidationResult {
-  try {
-    const url = new URL(input);
-    const protocol = url.protocol.replace(":", "").toLowerCase() as ProxyProtocol;
-    if (!protocols.includes(protocol)) {
-      return { ok: false, error: "Invalid proxy protocol" };
-    }
-    if (!url.hostname || !url.port) {
-      return { ok: false, error: "Invalid proxy, missing host or port" };
-    }
-    if (!isValidPort(url.port) || !isValidHost(url.hostname)) {
-      return { ok: false, error: "Invalid proxy host or port" };
-    }
-    const username = url.username ? decodeURIComponent(url.username) : undefined;
-    const password = url.password ? decodeURIComponent(url.password) : undefined;
+function stripBrackets(host: string): string {
+  return host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host;
+}
+
+function parseHostPort(raw: string): { host: string; port: string; username?: string; password?: string } | undefined {
+  const trimmed = raw.trim();
+  if (trimmed.startsWith("[")) {
+    const match = /^\[([^\]]+)\]:(\d+)(?::([^:]*):([^:]*))?$/.exec(trimmed);
+    if (!match) return undefined;
     return {
-      ok: true,
-      proxy: buildProxy(protocol, url.hostname, Number(url.port), username, password),
+      host: match[1] as string,
+      port: match[2] as string,
+      username: match[3],
+      password: match[4],
     };
+  }
+  const parts = trimmed.split(":");
+  if (parts.length === 2) return { host: parts[0] as string, port: parts[1] as string };
+  if (parts.length === 4) {
+    return {
+      host: parts[0] as string,
+      port: parts[1] as string,
+      username: parts[2],
+      password: parts[3],
+    };
+  }
+  return undefined;
+}
+
+function decodeCredential(value: string): string {
+  try {
+    return decodeURIComponent(value);
   } catch {
-    return { ok: false, error: "Invalid proxy url" };
+    return value;
   }
 }
 
-function parseColonForm(input: string, protocol: ProxyProtocol): ProxyValidationResult {
-  const parts = input.split(":");
+function parseUrlForm(input: string): ProxyValidationResult {
+  const match = /^([a-zA-Z][a-zA-Z0-9+.-]*):\/\/([\s\S]+)$/.exec(input);
+  if (!match) {
+    return { ok: false, error: "Invalid proxy url" };
+  }
+  const scheme = (match[1] as string).toLowerCase();
+  const protocol = schemeAliases[scheme];
+  if (!protocol || !protocols.includes(protocol)) {
+    return { ok: false, error: "Invalid proxy protocol" };
+  }
+  let rest = (match[2] as string).trim().replace(/\/+$/, "");
+  if (!rest) {
+    return { ok: false, error: "Invalid proxy url" };
+  }
+
+  let username: string | undefined;
+  let password: string | undefined;
+  const atIndex = rest.lastIndexOf("@");
+  if (atIndex >= 0) {
+    const credentials = rest.slice(0, atIndex);
+    rest = rest.slice(atIndex + 1);
+    if (!credentials) {
+      return { ok: false, error: "Invalid proxy username" };
+    }
+    const separator = credentials.indexOf(":");
+    username = decodeCredential(
+      separator === -1 ? credentials : credentials.slice(0, separator),
+    );
+    password =
+      separator === -1 ? undefined : decodeCredential(credentials.slice(separator + 1));
+  }
+
+  const hostPort = parseHostPort(rest);
+  if (!hostPort) {
+    return { ok: false, error: "Invalid proxy, missing host or port" };
+  }
+  const host = stripBrackets(hostPort.host);
+  if (!isValidHost(host) || !isValidPort(hostPort.port)) {
+    return { ok: false, error: "Invalid proxy host or port" };
+  }
+  if (username === undefined && hostPort.username) {
+    username = hostPort.username;
+    password = hostPort.password || undefined;
+  }
+  return {
+    ok: true,
+    proxy: buildProxy(protocol, host, Number(hostPort.port), username, password),
+  };
+}
+
+function parseBareForm(input: string): ProxyValidationResult {
+  const normalized = input.replace(/\|/g, ":").replace(/;/g, ":").trim();
+  if (!normalized) {
+    return { ok: false, error: "Invalid proxy" };
+  }
+
+  let username: string | undefined;
+  let password: string | undefined;
+  let rest = normalized;
+
+  const atIndex = rest.lastIndexOf("@");
+  if (atIndex >= 0) {
+    const credentials = rest.slice(0, atIndex);
+    rest = rest.slice(atIndex + 1);
+    if (!credentials) {
+      return { ok: false, error: "Invalid proxy username" };
+    }
+    const separator = credentials.indexOf(":");
+    username = separator === -1 ? credentials : credentials.slice(0, separator);
+    password = separator === -1 ? undefined : credentials.slice(separator + 1);
+  }
+
+  if (rest.startsWith("[")) {
+    const hostPort = parseHostPort(rest);
+    if (!hostPort) {
+      return { ok: false, error: "Invalid proxy format" };
+    }
+    const host = stripBrackets(hostPort.host);
+    if (!isValidHost(host) || !isValidPort(hostPort.port)) {
+      return { ok: false, error: "Invalid proxy host or port" };
+    }
+    if (username === undefined && hostPort.username) {
+      username = hostPort.username;
+      password = hostPort.password || undefined;
+    }
+    if (username !== undefined && !username) {
+      return { ok: false, error: "Invalid proxy username" };
+    }
+    return {
+      ok: true,
+      proxy: buildProxy("http", host, Number(hostPort.port), username, password || undefined),
+    };
+  }
+
+  const parts = rest.split(":");
   if (parts.length === 2) {
     const [host = "", port = ""] = parts;
     if (!isValidHost(host) || !isValidPort(port)) {
       return { ok: false, error: "Invalid proxy host or port" };
     }
-    return { ok: true, proxy: buildProxy(protocol, host, Number(port)) };
+    if (username !== undefined && !username) {
+      return { ok: false, error: "Invalid proxy username" };
+    }
+    return {
+      ok: true,
+      proxy: buildProxy("http", host, Number(port), username, password || undefined),
+    };
   }
   if (parts.length === 4) {
-    const [host = "", port = "", username = "", password = ""] = parts;
+    const [host = "", port = ""] = parts;
     if (!isValidHost(host) || !isValidPort(port)) {
       return { ok: false, error: "Invalid proxy host or port" };
+    }
+    if (username === undefined) {
+      username = parts[2] || undefined;
+      password = parts[3] || undefined;
     }
     if (!username) {
       return { ok: false, error: "Invalid proxy username" };
     }
-    return { ok: true, proxy: buildProxy(protocol, host, Number(port), username, password || undefined) };
+    return {
+      ok: true,
+      proxy: buildProxy("http", host, Number(port), username, password || undefined),
+    };
   }
   return { ok: false, error: "Invalid proxy format" };
-}
-
-function parseAtForm(input: string, protocol: ProxyProtocol): ProxyValidationResult {
-  const atIndex = input.lastIndexOf("@");
-  const credentials = input.slice(0, atIndex);
-  const hostPort = input.slice(atIndex + 1);
-  const separatorIndex = credentials.indexOf(":");
-  const username = separatorIndex === -1 ? credentials : credentials.slice(0, separatorIndex);
-  const password = separatorIndex === -1 ? undefined : credentials.slice(separatorIndex + 1);
-  const hostPortParts = hostPort.split(":");
-  if (hostPortParts.length !== 2) {
-    return { ok: false, error: "Invalid proxy format" };
-  }
-  const [host = "", port = ""] = hostPortParts;
-  if (!isValidHost(host) || !isValidPort(port)) {
-    return { ok: false, error: "Invalid proxy host or port" };
-  }
-  if (!username) {
-    return { ok: false, error: "Invalid proxy username" };
-  }
-  return {
-    ok: true,
-    proxy: buildProxy(protocol, host, Number(port), username, password || undefined),
-  };
 }
 
 export function parseProxy(input: string | undefined): ProxyValidationResult | undefined {
   if (input === undefined) {
     return undefined;
   }
-  const trimmed = input.trim();
+  const trimmed = input.trim().replace(/^['"]+|['"]+$/g, "");
   if (!trimmed) {
     return { ok: false, error: "Invalid proxy" };
   }
@@ -142,20 +247,7 @@ export function parseProxy(input: string | undefined): ProxyValidationResult | u
   if (trimmed.includes("://")) {
     return parseUrlForm(trimmed);
   }
-
-  let protocol: ProxyProtocol = "http";
-  let rest = trimmed;
-  const protocolMatch = /^(https?|socks5|socks4):\/\//i.exec(trimmed);
-  if (protocolMatch) {
-    protocol = protocolMatch[1]?.toLowerCase() as ProxyProtocol;
-    rest = trimmed.slice(protocolMatch[0].length);
-  }
-
-  if (rest.includes("@")) {
-    return parseAtForm(rest, protocol);
-  }
-
-  return parseColonForm(rest, protocol);
+  return parseBareForm(trimmed);
 }
 
 export function isValidProxy(input: string | undefined): boolean {

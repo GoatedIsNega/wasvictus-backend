@@ -16,6 +16,9 @@ type ProxyRow = {
   password: string | null;
   type: string;
   status: string;
+  country: string | null;
+  ping_ms: number | null;
+  last_checked: Date | null;
   created_at: Date;
 };
 
@@ -36,6 +39,13 @@ export type AccountRepository = {
   readonly deleteProxy: (userId: number, proxyId: number) => Promise<boolean>;
   readonly setProxiesStatus: (userId: number, status: string) => Promise<number>;
   readonly deleteAllProxies: (userId: number) => Promise<number>;
+  readonly updateProxyResult: (
+    userId: number,
+    proxyId: number,
+    status: string,
+    pingMs: number,
+    country: string,
+  ) => Promise<boolean>;
   readonly redeem: (userId: number, code: string) => Promise<RedeemOutcome>;
   readonly createRedeemCode: (input: CreateRedeemCodeInput) => Promise<RedeemCode>;
   readonly listRedeemCodes: (limit: number) => Promise<readonly RedeemCode[]>;
@@ -56,6 +66,9 @@ function toProxy(row: ProxyRow): UserProxy {
     type: row.type,
     status: row.status,
     url: `${row.type}://${auth}${row.host}:${row.port}`,
+    country: row.country,
+    pingMs: row.ping_ms ?? 0,
+    lastChecked: row.last_checked ? row.last_checked.toISOString() : null,
     createdAt: row.created_at.toISOString(),
   };
 }
@@ -77,7 +90,7 @@ export function createAccountRepository(sql: Database): AccountRepository {
   return {
     async listProxies(userId, limit) {
       const rows = await sql<ProxyRow[]>`
-        select id, label, host, port, username, password, type, status, created_at
+        select id, label, host, port, username, password, type, status, country, ping_ms, last_checked, created_at
         from user_proxies
         where user_id = ${userId}
         order by created_at desc, id desc
@@ -88,7 +101,7 @@ export function createAccountRepository(sql: Database): AccountRepository {
 
     async findProxy(userId, proxyId) {
       const rows = await sql<ProxyRow[]>`
-        select id, label, host, port, username, password, type, status, created_at
+        select id, label, host, port, username, password, type, status, country, ping_ms, last_checked, created_at
         from user_proxies
         where id = ${proxyId} and user_id = ${userId}
         limit 1
@@ -146,6 +159,20 @@ export function createAccountRepository(sql: Database): AccountRepository {
         delete from user_proxies where user_id = ${userId} returning id
       `;
       return rows.length;
+    },
+
+    async updateProxyResult(userId, proxyId, status, pingMs, country) {
+      const rows = await sql<{ id: number }[]>`
+        update user_proxies
+        set status = ${status},
+            ping_ms = ${pingMs},
+            country = ${country},
+            last_checked = now(),
+            updated_at = now()
+        where id = ${proxyId} and user_id = ${userId}
+        returning id
+      `;
+      return rows.length > 0;
     },
 
     async redeem(userId, code) {

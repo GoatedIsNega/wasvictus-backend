@@ -21,6 +21,7 @@ export type BotController = {
   readonly setProxyEnabled: (body: unknown) => Promise<Response>;
   readonly clearProxies: (body: unknown) => Promise<Response>;
   readonly activeProxy: (telegramId: string) => Promise<Response>;
+  readonly recheckProxies: (body: unknown) => Promise<Response>;
   readonly redeem: (body: unknown) => Promise<Response>;
   readonly createRedeemCode: (body: unknown) => Promise<Response>;
   readonly listRedeemCodes: (limit: number) => Promise<Response>;
@@ -230,6 +231,20 @@ export function createBotController(
 
     async activeProxy(telegramId) {
       return ok({ proxy: await service.activeProxy(telegramId) });
+    },
+
+    async recheckProxies(body) {
+      const record = asRecord(body);
+      const telegramId = requireString(record, "telegramId");
+      const proxyId = record.proxyId;
+      if (proxyId !== undefined && (typeof proxyId !== "number" || !Number.isFinite(proxyId))) {
+        throw new AppError("BAD_REQUEST", "proxyId must be a number");
+      }
+      const proxies = await service.recheckProxies(
+        telegramId,
+        proxyId === undefined ? undefined : Number(proxyId),
+      );
+      return ok(proxies);
     },
 
     async redeem(body) {

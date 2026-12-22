@@ -84,6 +84,12 @@ export function createBotRoutes(controller: BotController) {
     .get("/proxies/active", ({ query }) => controller.activeProxy(query.telegramId), {
       query: t.Object({ telegramId }),
     })
+    .post("/proxies/recheck", ({ body }) => controller.recheckProxies(body), {
+      body: t.Object({
+        telegramId,
+        proxyId: t.Optional(t.Numeric({ minimum: 1 })),
+      }),
+    })
     .post("/redeem", ({ body }) => controller.redeem(body), {
       body: t.Object({ telegramId, code: t.String({ minLength: 1 }) }),
     })

@@ -7,6 +7,9 @@ export type UserProxy = {
   readonly type: string;
   readonly status: string;
   readonly url: string;
+  readonly country: string | null;
+  readonly pingMs: number;
+  readonly lastChecked: string | null;
   readonly createdAt: string;
 };
 

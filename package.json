@@ -12,6 +12,7 @@
   "dependencies": {
     "cheerio": "^1.2.0",
     "elysia": "^1.4.32",
+    "impit": "^0.14.10",
     "p-limit": "^7.3.3",
     "postgres": "^4.3.0",
     "zod": "^3.24.1"

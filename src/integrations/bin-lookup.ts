@@ -32,6 +32,7 @@ function text(payload: Record<string, unknown>, keys: readonly string[]): string
 
 export function createBinLookup(fetchImpl: typeof fetch, ttlMs = defaultTtlMs): BinLookup {
   const cache = new Map<string, CachedEntry>();
+  const inflight = new Map<string, Promise<BinInfo | undefined>>();
 
   const fetchInfo = async (bin: string): Promise<BinInfo | undefined> => {
     try {
@@ -74,11 +75,19 @@ export function createBinLookup(fetchImpl: typeof fetch, ttlMs = defaultTtlMs): 
       if (cached && cached.expiresAt > Date.now()) {
         return cached.info;
       }
-      const info = await fetchInfo(digits);
-      if (info) {
-        cache.set(digits, { info, expiresAt: Date.now() + ttlMs });
+      const pending = inflight.get(digits);
+      if (pending) {
+        return pending;
       }
-      return info;
+      const task = fetchInfo(digits).then((info) => {
+        if (info) {
+          cache.set(digits, { info, expiresAt: Date.now() + ttlMs });
+        }
+        inflight.delete(digits);
+        return info;
+      });
+      inflight.set(digits, task);
+      return task;
     },
   };
 }
