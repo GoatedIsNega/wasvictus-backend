@@ -5,6 +5,7 @@ import type { ParsedProxy } from "@/models/proxy";
 export type FallbackProxyPool = {
   readonly pick: () => Promise<ParsedProxy | undefined>;
   readonly markFailed: (proxy: ParsedProxy) => void;
+  readonly markSuccess: (proxy: ParsedProxy) => void;
 };
 
 type ProxyRow = {
@@ -31,6 +32,7 @@ export function createFallbackProxyPool(sql: Database): FallbackProxyPool {
   let cached: ParsedProxy[] = [];
   let cachedAt = 0;
   const downUntil = new Map<string, number>();
+  const preferred: ParsedProxy[] = [];
   let cursor = 0;
 
   const load = async (): Promise<ParsedProxy[]> => {
@@ -58,19 +60,27 @@ export function createFallbackProxyPool(sql: Database): FallbackProxyPool {
     return cached;
   };
 
+  const isAvailable = (proxy: ParsedProxy, now: number): boolean =>
+    (downUntil.get(proxy.hostPort) ?? 0) <= now;
+
   return {
     async pick() {
+      const now = Date.now();
+      for (let index = 0; index < preferred.length; index += 1) {
+        const candidate = preferred[index]!;
+        if (isAvailable(candidate, now)) {
+          return candidate;
+        }
+      }
       const pool = await load();
       if (pool.length === 0) {
         return undefined;
       }
-      const now = Date.now();
       for (let step = 0; step < pool.length; step += 1) {
         cursor = (cursor + 1) % pool.length;
         const candidate = pool[cursor];
         if (!candidate) continue;
-        const until = downUntil.get(candidate.hostPort) ?? 0;
-        if (until <= now) {
+        if (isAvailable(candidate, now)) {
           return candidate;
         }
       }
@@ -79,6 +89,22 @@ export function createFallbackProxyPool(sql: Database): FallbackProxyPool {
 
     markFailed(proxy) {
       downUntil.set(proxy.hostPort, Date.now() + cooldownMs);
+      const index = preferred.findIndex((item) => item.hostPort === proxy.hostPort);
+      if (index >= 0) {
+        preferred.splice(index, 1);
+      }
+    },
+
+    markSuccess(proxy) {
+      downUntil.delete(proxy.hostPort);
+      const index = preferred.findIndex((item) => item.hostPort === proxy.hostPort);
+      if (index >= 0) {
+        preferred.splice(index, 1);
+      }
+      preferred.unshift(proxy);
+      if (preferred.length > 8) {
+        preferred.length = 8;
+      }
     },
   };
 }

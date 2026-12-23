@@ -66,6 +66,12 @@ function sleep(milliseconds: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
 
+const fallbackBudgetMs = 40_000;
+
+function overBudget(startedAt: number): boolean {
+  return performance.now() - startedAt > fallbackBudgetMs;
+}
+
 export function createGateService(
   gateRepository: GateRepository,
   responseRepository: GateResponseRepository,
@@ -143,6 +149,7 @@ export function createGateService(
         fallbackPool !== undefined
       ) {
         for (let attempt = 0; attempt < fallbackAttempts; attempt += 1) {
+          if (overBudget(startedAt)) break;
           const fallback = await fallbackPool.pick();
           if (!fallback) break;
           const fallbackResult = await gate.check({
@@ -152,10 +159,11 @@ export function createGateService(
             parsedProxy: fallback,
             fetch,
           });
-          if (isProxyError(fallbackResult.response)) {
+          if (isProxyError(fallbackResult.response) || isBlockedDirect(fallbackResult.response)) {
             fallbackPool.markFailed(fallback);
             continue;
           }
+          fallbackPool.markSuccess(fallback);
           result = fallbackResult;
           activeProxy = fallback;
           break;
