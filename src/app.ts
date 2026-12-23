@@ -14,6 +14,7 @@ import { createGateResponseRepository } from "@/repositories/gate-response.repos
 import { createBinLookup } from "@/integrations/bin-lookup";
 import { createProxyChecker } from "@/integrations/proxy-check";
 import { createHitNotifier } from "@/integrations/hit-notifier";
+import { createFallbackProxyPool } from "@/integrations/fallback-proxy";
 import { createLeaderboardRepository } from "@/repositories/leaderboard.repository";
 import { createSubscriptionRepository } from "@/repositories/subscription.repository";
 import { createUserRepository } from "@/repositories/user.repository";
@@ -49,6 +50,7 @@ export function createApp(config: AppConfig) {
     createGateResponseRepository(),
     createBinLookup(fetch),
     createHitNotifier(fetch),
+    createFallbackProxyPool(sql),
   );
   const userRepository = createUserRepository(sql);
   const subscriptionRepository = createSubscriptionRepository(sql);
