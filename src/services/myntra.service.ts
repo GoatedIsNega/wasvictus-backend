@@ -81,7 +81,7 @@ export function createMyntraService(
   return {
     async saveSession(telegramId, cookie, proxy) {
       const raw = cookie.trim();
-      if (!raw || !raw.includes("=")) {
+      if (!raw) {
         throw new AppError("BAD_REQUEST", "Cookie is required");
       }
       const trimmed = trimMyntraCookie(raw);

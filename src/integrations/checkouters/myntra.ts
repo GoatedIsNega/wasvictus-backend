@@ -66,9 +66,35 @@ function parseCookieJson(jar: CookieJar, raw: string): boolean {
       return jar.size > 0;
     }
   } catch {
-    return false;
+    // fall through to the tolerant scan below (handles Telegram-truncated JSON)
   }
-  return false;
+  // Tolerant scan: pull "name": "..." / "value": "..." pairs even from invalid/truncated JSON.
+  const nameValuePattern =
+    /"name"\s*:\s*"((?:[^"\\]|\\.)*)"[\s\S]*?"value"\s*:\s*"((?:[^"\\]|\\.)*)"/g;
+  let matched = false;
+  for (const match of trimmed.matchAll(nameValuePattern)) {
+    const name = JSON.parse(`"${match[1]}"`) as string;
+    const value = JSON.parse(`"${match[2]}"`) as string;
+    if (name) {
+      jar.set(name, value);
+      matched = true;
+    }
+  }
+  if (matched) return true;
+  // Object form truncated: {"at":"...", "user_uuid":"..."
+  const keyValuePattern = /"([A-Za-z0-9_.\-]+)"\s*:\s*"((?:[^"\\]|\\.)*)"/g;
+  for (const match of trimmed.matchAll(keyValuePattern)) {
+    const name = match[1] ?? "";
+    if (name === "name" || name === "value" || !name) continue;
+    try {
+      const value = JSON.parse(`"${match[2]}"`) as string;
+      jar.set(name, value);
+      matched = true;
+    } catch {
+      void 0;
+    }
+  }
+  return matched;
 }
 
 function parseCookie(raw: string): CookieJar {
