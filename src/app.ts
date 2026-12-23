@@ -47,12 +47,13 @@ export function createApp(config: AppConfig) {
     }
   })();
 
+  const fallbackPool = createFallbackProxyPool();
   const gateService = createGateService(
     createGateRepository(config.gatesDir, config.disabledGates),
     createGateResponseRepository(),
     createBinLookup(fetch),
     createHitNotifier(fetch),
-    createFallbackProxyPool(),
+    fallbackPool,
   );
   const userRepository = createUserRepository(sql);
   const subscriptionRepository = createSubscriptionRepository(sql);
@@ -76,7 +77,7 @@ export function createApp(config: AppConfig) {
     ),
     createLeaderboardService(leaderboardRepository),
     gateService,
-    createMyntraService(myntraSessionRepository, checkouterService),
+    createMyntraService(myntraSessionRepository, checkouterService, fallbackPool),
   );
 
   return new Elysia()

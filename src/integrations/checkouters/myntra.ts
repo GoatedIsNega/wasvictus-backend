@@ -28,6 +28,96 @@ function parseCookie(raw: string): CookieJar {
   return jar;
 }
 
+// Cookies the Myntra checkouter actually needs. Anything else the browser sends is dropped.
+const REQUIRED_COOKIES: readonly string[] = [
+  "user_uuid",
+  "uidx",
+  "at",
+  "rt",
+  "user_session",
+  "_xsrf",
+  "oai",
+  "oaui",
+  "mynt-ulc",
+  "mynt-ulc-api",
+  "_d_id",
+  "_ma_session",
+];
+
+export type TrimmedCookie = {
+  readonly cookie: string;
+  readonly keys: readonly string[];
+  readonly missing: readonly string[];
+};
+
+export function trimMyntraCookie(raw: string): TrimmedCookie {
+  const jar = parseCookie(raw);
+  const kept: string[] = [];
+  for (const key of REQUIRED_COOKIES) {
+    const value = jar.get(key);
+    if (value !== undefined && value !== "") {
+      kept.push(`${key}=${value}`);
+    }
+  }
+  const present = new Set(kept.map((entry) => entry.slice(0, entry.indexOf("="))));
+  const missing = REQUIRED_COOKIES.filter((key) => !present.has(key));
+  return { cookie: kept.join("; "), keys: [...present], missing };
+}
+
+export function hasMinimumMyntraCookie(raw: string): boolean {
+  const jar = parseCookie(raw);
+  const authPresent =
+    Boolean(jar.get("at")) ||
+    Boolean(jar.get("user_session")) ||
+    Boolean(jar.get("user_uuid")) ||
+    Boolean(jar.get("uidx"));
+  return authPresent && Boolean(jar.get("_xsrf"));
+}
+
+export type MyntraVerifyResult = {
+  readonly ok: boolean;
+  readonly message: string;
+  readonly addressReady: boolean;
+};
+
+export async function verifyMyntraCookie(
+  cookie: string,
+  proxyUrl: string | undefined,
+  fetchImpl: typeof fetch,
+): Promise<MyntraVerifyResult> {
+  const session = new MyntraSession(cookie, fetchImpl, proxyUrl);
+  try {
+    const cart = await session.myntraJson(`${MYNTRA_ORIGIN}/gateway/v1/cart/default`, {
+      method: "GET",
+    });
+    if (cart.status !== 200) {
+      return {
+        ok: false,
+        message: "Myntra rejected this session (not logged in or cookie expired).",
+        addressReady: false,
+      };
+    }
+    const authenticated =
+      Boolean(String(cart.json.createdBy ?? "")) || Boolean(cartIdOf(cart.json));
+    if (!authenticated) {
+      return {
+        ok: false,
+        message: "Myntra session is not logged in.",
+        addressReady: false,
+      };
+    }
+    const addressReady = resolveAddress(session.cookie()) !== undefined;
+    return {
+      ok: true,
+      message: "Myntra session is valid.",
+      addressReady,
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Myntra verification failed";
+    return { ok: false, message, addressReady: false };
+  }
+}
+
 function cookieHeader(jar: CookieJar): string {
   return [...jar.entries()].map(([key, value]) => `${key}=${value}`).join("; ");
 }
@@ -46,6 +136,35 @@ function mergeCookies(jar: CookieJar, headers: Headers): void {
       }
     }
   }
+}
+
+function resolveAddress(jar: CookieJar): { readonly addressId: string; readonly unifiedAddressId: string } | undefined {
+  const direct = jar.get("oai") ?? "";
+  const unifiedDirect = jar.get("oaui") ?? "";
+  if (direct) {
+    const unified = unifiedDirect || `${direct}:1`;
+    try {
+      return { addressId: direct, unifiedAddressId: decodeURIComponent(unified) };
+    } catch {
+      return { addressId: direct, unifiedAddressId: unified };
+    }
+  }
+  for (const key of ["mynt-ulc", "mynt-ulc-api"]) {
+    const raw = jar.get(key) ?? "";
+    if (!raw) continue;
+    let decoded = raw;
+    try {
+      decoded = decodeURIComponent(raw);
+    } catch {
+      decoded = raw;
+    }
+    const match = decoded.match(/addressId:([0-9]+)/);
+    if (match?.[1]) {
+      const addressId = match[1];
+      return { addressId, unifiedAddressId: `${addressId}:1` };
+    }
+  }
+  return undefined;
 }
 
 type LocationContext = {
@@ -418,9 +537,8 @@ export async function myntraCheckout(input: MyntraInput): Promise<RawOutcome> {
     return { status: "error", message: error instanceof Error ? error.message : "Invalid product URL" };
   }
 
-  const addressId = jar.get("oai") ?? "";
-  const unifiedAddressId = jar.get("oaui") ?? (addressId ? `${addressId}:1` : "");
-  if (!addressId || !unifiedAddressId) {
+  const address = resolveAddress(jar);
+  if (!address) {
     return {
       status: "error",
       message: "Myntra session has no saved address. Ensure the account has a default address before saving the session.",
@@ -480,8 +598,8 @@ export async function myntraCheckout(input: MyntraInput): Promise<RawOutcome> {
   // 4. Select default address
   const addressUrl =
     `${MYNTRA_ORIGIN}/gateway/v1/cart/default/address` +
-    `?unifiedAddressId=${unifiedAddressId}` +
-    `&addressId=${addressId}`;
+    `?unifiedAddressId=${address.unifiedAddressId}` +
+    `&addressId=${address.addressId}`;
   const addressResult = await session.myntraJson(addressUrl, {
     method: "PUT",
     headers: {

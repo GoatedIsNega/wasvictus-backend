@@ -1,11 +1,23 @@
 import { AppError } from "@/core/errors";
-import type { MyntraSession, MyntraSessionRepository } from "@/repositories/myntra-session.repository";
+import type { FallbackProxyPool } from "@/integrations/fallback-proxy";
+import {
+  trimMyntraCookie,
+  verifyMyntraCookie,
+  type MyntraVerifyResult,
+} from "@/integrations/checkouters/myntra";
+import type { MyntraSessionRepository } from "@/repositories/myntra-session.repository";
 import type { CheckouterService } from "@/services/checkouter.service";
 
 export type MyntraService = {
-  readonly saveSession: (telegramId: string, cookie: string) => Promise<MyntraSession>;
+  readonly saveSession: (
+    telegramId: string,
+    cookie: string,
+    proxy?: string,
+  ) => Promise<MyntraSaveResult>;
   readonly clearSession: (telegramId: string) => Promise<boolean>;
-  readonly sessionStatus: (telegramId: string) => Promise<{ readonly hasSession: boolean; readonly updatedAt: string | null }>;
+  readonly sessionStatus: (
+    telegramId: string,
+  ) => Promise<{ readonly hasSession: boolean; readonly updatedAt: string | null }>;
   readonly check: (
     telegramId: string,
     cc: string,
@@ -13,24 +25,90 @@ export type MyntraService = {
   ) => Promise<unknown>;
 };
 
-function normalizeCookie(raw: string): string {
-  const value = raw.trim();
-  if (!value) {
-    throw new AppError("BAD_REQUEST", "Cookie is required");
+export type MyntraSaveResult = {
+  readonly saved: boolean;
+  readonly message: string;
+  readonly addressReady: boolean;
+  readonly keys: readonly string[];
+  readonly updatedAt: string;
+};
+
+function extractProxyUrl(proxy: string | undefined): string | undefined {
+  if (!proxy) return undefined;
+  const raw = proxy.trim();
+  if (!raw) return undefined;
+  if (raw.startsWith("http://") || raw.startsWith("https://") || raw.startsWith("socks")) {
+    return raw;
   }
-  if (!value.includes("=")) {
-    throw new AppError("BAD_REQUEST", "Invalid Myntra cookie string");
+  if (raw.includes("@")) return `http://${raw}`;
+  const parts = raw.split(":");
+  if (parts.length === 2) return `http://${raw}`;
+  if (parts.length === 4) {
+    const [host, port, user, pass] = parts;
+    return `http://${user}:${pass}@${host}:${port}`;
   }
-  return value;
+  return `http://${raw}`;
 }
 
 export function createMyntraService(
   sessions: MyntraSessionRepository,
   checkouters: CheckouterService,
+  fallbackPool?: FallbackProxyPool,
 ): MyntraService {
+  const verify = async (
+    cookie: string,
+    proxy: string | undefined,
+  ): Promise<MyntraVerifyResult> => {
+    const explicitProxy = extractProxyUrl(proxy);
+    const first = await verifyMyntraCookie(cookie, explicitProxy, fetch);
+    if (first.ok || explicitProxy) {
+      return first;
+    }
+    // Direct attempt failed (likely datacenter IP block). Try a couple of fallback proxies.
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const candidate = fallbackPool?.pick();
+      if (!candidate) break;
+      const result = await verifyMyntraCookie(cookie, candidate.url, fetch);
+      if (result.ok) {
+        fallbackPool?.markSuccess(candidate);
+        return result;
+      }
+      fallbackPool?.markFailed(candidate);
+    }
+    return first;
+  };
+
   return {
-    async saveSession(telegramId, cookie) {
-      return sessions.save(telegramId, normalizeCookie(cookie));
+    async saveSession(telegramId, cookie, proxy) {
+      const raw = cookie.trim();
+      if (!raw || !raw.includes("=")) {
+        throw new AppError("BAD_REQUEST", "Cookie is required");
+      }
+      const trimmed = trimMyntraCookie(raw);
+      if (!trimmed.cookie) {
+        throw new AppError(
+          "BAD_REQUEST",
+          "No usable Myntra cookies found. Paste the full browser Cookie header.",
+        );
+      }
+      const verification = await verify(trimmed.cookie, proxy);
+      if (!verification.ok) {
+        return {
+          saved: false,
+          message: verification.message,
+          addressReady: false,
+          keys: trimmed.keys,
+          updatedAt: "",
+        };
+      }
+      const stored = await sessions.save(telegramId, trimmed.cookie);
+      return {
+        saved: true,
+        message: verification.message,
+        addressReady: verification.addressReady,
+        keys: trimmed.keys,
+        updatedAt: stored.updatedAt,
+      };
     },
 
     async clearSession(telegramId) {

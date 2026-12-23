@@ -321,8 +321,8 @@ export function createBotController(
       const record = asRecord(body);
       const telegramId = requireString(record, "telegramId");
       const cookie = requireString(record, "cookie");
-      const session = await myntra.saveSession(telegramId, cookie);
-      return ok({ telegramId: session.telegramId, updatedAt: session.updatedAt });
+      const result = await myntra.saveSession(telegramId, cookie, optionalString(record, "proxy"));
+      return ok(result);
     },
 
     async myntraSessionStatus(telegramId) {

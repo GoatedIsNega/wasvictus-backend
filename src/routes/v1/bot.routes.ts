@@ -119,7 +119,11 @@ export function createBotRoutes(controller: BotController) {
     })
     .get("/admin/broadcast-targets", () => controller.broadcastTargets())
     .post("/myntra/session", ({ body }) => controller.myntraSaveSession(body), {
-      body: t.Object({ telegramId, cookie: t.String({ minLength: 1 }) }),
+      body: t.Object({
+        telegramId,
+        cookie: t.String({ minLength: 1 }),
+        proxy: t.Optional(t.Nullable(t.String())),
+      }),
     })
     .get("/myntra/session", ({ query }) => controller.myntraSessionStatus(query.telegramId), {
       query: t.Object({ telegramId }),
