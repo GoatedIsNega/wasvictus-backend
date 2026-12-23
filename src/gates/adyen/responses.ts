@@ -59,7 +59,7 @@ const declinedCodes: readonly CodeEntry[] = [
   },
   {
     label: "Card Not Supported",
-    phrases: ["card not supported", "not supported"],
+    phrases: ["card not supported", "card type not supported", "card type is not supported"],
   },
   {
     label: "Refused",
