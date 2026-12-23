@@ -175,10 +175,10 @@ async function fetchPrimaryDomain(
   return null;
 }
 
-async function fetchStoreCountry(
+async function fetchStoreMeta(
   session: ShopifySession,
   domain: string,
-): Promise<{ country: string; shipsTo: string[] }> {
+): Promise<{ country: string; shipsTo: string[]; currency: string }> {
   const headers = {
     "user-agent":
       "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
@@ -193,43 +193,51 @@ async function fetchStoreCountry(
   } catch {
     // ignore
   }
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+  let country = "";
+  let shipsTo: string[] = [];
+  let currency = "";
+  for (let attempt = 0; attempt < 2 && !(country && currency); attempt += 1) {
     for (const dom of domains) {
+      if (country && currency) break;
       try {
         const response = await session.request(`${dom}/meta.json`, { method: "GET", headers });
         if (response.status === 200) {
-          const payload = (await response.json()) as unknown;
-          const record = asRecord(payload);
-          const cc = asString(record.country).toUpperCase();
-          if (cc.length === 2) {
-            const shipsTo = asArray(record.ships_to_countries).map((item) => asString(item));
-            return { country: cc, shipsTo };
+          const record = asRecord((await response.json()) as unknown);
+          if (!country) {
+            const cc = asString(record.country).toUpperCase();
+            if (cc.length === 2) {
+              country = cc;
+              shipsTo = asArray(record.ships_to_countries).map((item) => asString(item));
+            }
+          }
+          if (!currency) {
+            const cur = asString(record.currency).toUpperCase();
+            if (cur) currency = cur;
           }
         }
       } catch {
         continue;
       }
     }
-    await Bun.sleep(200);
+    if (country && currency) break;
+    if (!country && !currency) await Bun.sleep(200);
+    else break;
   }
-  return { country: "", shipsTo: [] };
-}
-
-async function detectStoreCurrency(session: ShopifySession, domain: string): Promise<string> {
-  const headers = buildProbeHeaders();
-  for (const path of ["/meta.json", "/cart.js"]) {
+  if (!currency) {
     try {
-      const response = await session.request(`${domain}${path}`, { method: "GET", headers });
+      const response = await session.request(`${domain}/cart.js`, {
+        method: "GET",
+        headers,
+      });
       if (response.status === 200) {
-        const payload = (await response.json()) as unknown;
-        const currency = asString(asRecord(payload).currency).toUpperCase();
-        if (currency) return currency;
+        const cur = asString(asRecord((await response.json()) as unknown).currency).toUpperCase();
+        if (cur) currency = cur;
       }
     } catch {
-      continue;
+      // ignore
     }
   }
-  return "USD";
+  return { country, shipsTo, currency: currency || "USD" };
 }
 
 export async function fetchCheapestViaSortkey(
@@ -797,16 +805,16 @@ export async function processShopifyCard(
       return { success: false, message: "Change Proxy", gateway: gatewayFinal, price: priceFallback, currency };
     }
 
-    try {
-      const primary = await fetchPrimaryDomain(session, ourl, buildXhrHeaders(ourl));
-      if (primary && primary !== ourl.replace(/\/+$/, "")) ourl = primary;
-    } catch {
-      // ignore
-    }
-
-    const storeInfo = await fetchStoreCountry(session, ourl);
-    const storeCountry = storeInfo.country;
-    currency = await detectStoreCurrency(session, ourl);
+    const primaryPromise = fetchPrimaryDomain(session, ourl, buildXhrHeaders(ourl)).catch(
+      () => null,
+    );
+    const [primary, storeMeta] = await Promise.all([
+      primaryPromise,
+      fetchStoreMeta(session, ourl),
+    ]);
+    if (primary && primary !== ourl.replace(/\/+$/, "")) ourl = primary;
+    const storeCountry = storeMeta.country;
+    currency = storeMeta.currency;
 
     const variant = variantId ?? null;
     let candidate: Candidate | null = null;

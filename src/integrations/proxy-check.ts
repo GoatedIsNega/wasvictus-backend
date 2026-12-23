@@ -11,7 +11,7 @@ export type ProxyChecker = {
 };
 
 const endpoint = "https://api.ipify.org?format=json";
-const timeoutMs = 12_000;
+const timeoutMs = 7_000;
 
 export function createProxyChecker(): ProxyChecker {
   return {
