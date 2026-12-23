@@ -5,9 +5,6 @@ export type BuyerAddress = {
   readonly state: string;
   readonly postcode: string;
   readonly country: string;
-  readonly currency: string;
-  readonly latitude?: number;
-  readonly longitude?: number;
   readonly firstName: string;
   readonly lastName: string;
   readonly phone: string;
@@ -15,103 +12,245 @@ export type BuyerAddress = {
   readonly emailChanged: boolean;
 };
 
-type Preset = {
-  readonly street: string;
-  readonly address2: string;
+export type CompactAddress = {
+  readonly address1: string;
   readonly city: string;
-  readonly state: string;
-  readonly postcode: string;
-  readonly latitude: number;
-  readonly longitude: number;
+  readonly postalCode: string;
+  readonly zoneCode: string;
+  readonly phone: string;
+  readonly countryCode: string;
 };
 
-const presets: Readonly<Record<string, Preset>> = {
-  GB: { street: "11N Mary Slessor Square", address2: "Unit 2", city: "Dundee", state: "SCT", postcode: "DD4 6BW", latitude: 56.4619909, longitude: -2.8883283 },
-  CA: { street: "11n Lane Street", address2: "Suite 300", city: "Barry's Bay", state: "ON", postcode: "K0J 2M0", latitude: 45.4869067, longitude: -77.6817628 },
-  AU: { street: "94 Swanston Street", address2: "Level 4", city: "Wingham", state: "NSW", postcode: "2429", latitude: -31.8643333, longitude: 152.3700861 },
-  IN: { street: "bhagirathpura indore", address2: "Plot 45", city: "indore", state: "MP", postcode: "452003", latitude: 22.7170934, longitude: 75.8626207 },
-  NZ: { street: "29 Beach Road", address2: "Unit 1", city: "Auckland", state: "AUK", postcode: "1010", latitude: -36.8446825, longitude: 174.7668155 },
-  DE: { street: "Friedrichstrasse 123", address2: "", city: "Berlin", state: "BE", postcode: "10117", latitude: 52.52, longitude: 13.405 },
-  CH: { street: "Gotthardstrasse 17", address2: "", city: "Schweiz", state: "SZ", postcode: "6430", latitude: 46.948, longitude: 7.4474 },
-  FR: { street: "15 Rue de Rivoli", address2: "", city: "Paris", state: "IDF", postcode: "75001", latitude: 48.8566, longitude: 2.3522 },
-  NL: { street: "Keizersgracht 520", address2: "", city: "Amsterdam", state: "NH", postcode: "1017 EK", latitude: 52.3676, longitude: 4.9041 },
-  IT: { street: "Via Roma 45", address2: "", city: "Milano", state: "MI", postcode: "20121", latitude: 45.4642, longitude: 9.19 },
-  ES: { street: "Calle Gran Via 28", address2: "", city: "Madrid", state: "M", postcode: "28013", latitude: 40.4168, longitude: -3.7038 },
-  JP: { street: "1-1-2 Marunouchi", address2: "", city: "Chiyoda-ku", state: "JP-13", postcode: "100-0005", latitude: 35.6812, longitude: 139.7671 },
-  SG: { street: "1 Raffles Place", address2: "#20-01", city: "Singapore", state: "", postcode: "048616", latitude: 1.284, longitude: 103.851 },
-  AE: { street: "Sheikh Zayed Road", address2: "Office 501", city: "Dubai", state: "DU", postcode: "00000", latitude: 25.2048, longitude: 55.2708 },
-  HU: { street: "Vaci utca 22", address2: "", city: "Budapest", state: "BU", postcode: "1052", latitude: 47.4979, longitude: 19.0402 },
-  BG: { street: "ul. Tsar Osvoboditel 15", address2: "", city: "Sofia", state: "SF", postcode: "1000", latitude: 42.6977, longitude: 23.3219 },
-  CZ: { street: "Wenceslas Square 1", address2: "", city: "Prague", state: "PR", postcode: "110 00", latitude: 50.0813, longitude: 14.4241 },
-  PL: { street: "ul. Nowy Swiat 21", address2: "", city: "Warsaw", state: "MZ", postcode: "00-029", latitude: 52.2322, longitude: 21.0207 },
-  RO: { street: "Bulevardul Unirii 12", address2: "", city: "Bucharest", state: "B", postcode: "040031", latitude: 44.4268, longitude: 26.1025 },
-  SE: { street: "Drottninggatan 53", address2: "", city: "Stockholm", state: "AB", postcode: "111 21", latitude: 59.3327, longitude: 18.0655 },
-  NO: { street: "Karl Johans gate 1", address2: "", city: "Oslo", state: "03", postcode: "0154", latitude: 59.9139, longitude: 10.7522 },
-  DK: { street: "Stroget 20", address2: "", city: "Copenhagen", state: "84", postcode: "1160", latitude: 55.6761, longitude: 12.5683 },
+export const currencyToCountry: Readonly<Record<string, string>> = {
+  USD: "US",
+  CAD: "CA",
+  INR: "IN",
+  AED: "AE",
+  HKD: "HK",
+  GBP: "GB",
+  CHF: "CH",
+  THB: "TH",
+  JPY: "JP",
+  KRW: "KR",
+  SGD: "SG",
+  CNY: "CN",
+  AUD: "AU",
+  NZD: "NZ",
+  BRL: "BR",
+  MXN: "MX",
+  EUR: "DE",
 };
 
-const fallbackPreset: Preset = {
-  street: "11n lane avenue south",
-  address2: "Apt 101",
-  city: "Jacksonville",
-  state: "FL",
-  postcode: "32210",
-  latitude: 30.2949167,
-  longitude: -81.7275372,
+export const countryToCurrency: Readonly<Record<string, string>> = {
+  US: "USD",
+  CA: "CAD",
+  DE: "EUR",
+  IE: "EUR",
+  FR: "EUR",
+  ES: "EUR",
+  IT: "EUR",
+  NL: "EUR",
+  CH: "CHF",
+  GB: "GBP",
+  AU: "AUD",
+  NZ: "NZD",
+  SG: "SGD",
+  JP: "JPY",
+  KR: "KRW",
+  HK: "HKD",
+  MX: "MXN",
+  BR: "BRL",
+  IN: "INR",
+  TH: "THB",
+  CN: "CNY",
+  AE: "AED",
 };
 
-const currencyCountries: Readonly<Record<string, string>> = {
-  GBP: "GB", CAD: "CA", AUD: "AU", INR: "IN", NZD: "NZ", EUR: "DE",
-  USD: "US", CHF: "CH", JPY: "JP", SGD: "SG", AED: "AE", HUF: "HU",
-  BGN: "BG", CZK: "CZ", PLN: "PL", RON: "RO", SEK: "SE", NOK: "NO",
-  DKK: "DK",
-};
+const shopifyPaymentsCountries: ReadonlySet<string> = new Set([
+  "US", "CA", "GB", "IE", "AU", "NZ",
+  "DE", "FR", "ES", "IT", "NL", "BE", "AT", "CH", "DK", "SE", "NO",
+  "PT", "FI", "CZ", "RO", "PL",
+  "SG", "HK", "JP", "MY",
+  "BR", "MX", "AE", "PR",
+]);
 
-const countryCurrencies: Readonly<Record<string, string>> = {
-  GB: "GBP", CA: "CAD", AU: "AUD", IN: "INR", NZ: "NZD", DE: "EUR",
-  US: "USD", CH: "CHF", FR: "EUR", NL: "EUR", IT: "EUR", ES: "EUR",
-  JP: "JPY", SG: "SGD", AE: "AED", HU: "HUF", BG: "BGN", CZ: "CZK",
-  PL: "PLN", RO: "RON", SE: "SEK", NO: "NOK", DK: "DKK",
-};
-
-const tldCountries: ReadonlyArray<readonly [string, string]> = [
-  [".us", "US"], [".uk", "GB"], [".in", "IN"], [".ca", "CA"], [".au", "AU"],
-  [".de", "DE"], [".ch", "CH"], [".fr", "FR"], [".nl", "NL"], [".it", "IT"],
-  [".es", "ES"], [".jp", "JP"], [".sg", "SG"], [".ae", "AE"], [".nz", "NZ"],
-  [".bg", "BG"], [".hu", "HU"], [".cz", "CZ"], [".pl", "PL"], [".ro", "RO"],
-  [".se", "SE"], [".no", "NO"], [".dk", "DK"],
+const usStreets: readonly string[] = [
+  "Broadway Ave", "Maple Drive", "Oak Street", "Pine Ave", "Elm Street",
+  "Cedar Lane", "Walnut Drive", "Cherry Street", "Birch Ave", "Spruce Rd",
+  "Park Place", "Lake View Dr", "Highland Ave", "Sunset Blvd", "River Road",
+  "Willow Way", "Aspen Court", "Magnolia St", "Juniper Lane", "Cypress Blvd",
 ];
 
-export function resolveCountry(currency: string, host: string, fallback: string): string {
-  const fromCurrency = currencyCountries[currency.toUpperCase()];
-  if (fromCurrency) return fromCurrency;
-  const lowerHost = host.toLowerCase();
-  for (const [tld, country] of tldCountries) {
-    if (lowerHost.includes(tld)) return country;
-  }
-  return fallback || "US";
+type CityEntry = readonly [string, string, string, string];
+
+const usCities: readonly CityEntry[] = [
+  ["Chicago", "60613", "IL", "312"],
+  ["Houston", "77002", "TX", "713"],
+  ["Phoenix", "85001", "AZ", "602"],
+  ["Philadelphia", "19103", "PA", "215"],
+  ["San Diego", "92101", "CA", "619"],
+  ["Dallas", "75201", "TX", "214"],
+  ["Jacksonville", "32099", "FL", "904"],
+  ["Seattle", "98101", "WA", "206"],
+  ["Denver", "80201", "CO", "720"],
+  ["Atlanta", "30301", "GA", "404"],
+  ["Boston", "02101", "MA", "617"],
+  ["Portland", "97201", "OR", "503"],
+  ["Nashville", "37201", "TN", "615"],
+  ["Louisville", "40201", "KY", "502"],
+  ["Memphis", "38101", "TN", "901"],
+];
+
+const usTaxFree: readonly CityEntry[] = [
+  ["Portland", "97204", "OR", "503"],
+  ["Helena", "59601", "MT", "406"],
+  ["Wilmington", "19801", "DE", "302"],
+  ["Manchester", "03101", "NH", "603"],
+];
+
+type BookEntry = Omit<CompactAddress, "countryCode">;
+
+const book: Readonly<Record<string, readonly BookEntry[]>> = {
+  CA: [{ address1: "88 Queen Street", city: "Toronto", postalCode: "M5J2J3", zoneCode: "ON", phone: "4165550198" }],
+  GB: [{ address1: "221B Baker Street", city: "London", postalCode: "NW16XE", zoneCode: "ENG", phone: "2079460123" }],
+  IN: [{ address1: "221B MG Road", city: "Mumbai", postalCode: "400001", zoneCode: "MH", phone: "9876543210" }],
+  AE: [{ address1: "Burj Khalifa Tower", city: "Dubai", postalCode: "00000", zoneCode: "DU", phone: "045551234" }],
+  HK: [{ address1: "1 Nathan Road", city: "Kowloon", postalCode: "999077", zoneCode: "KLN", phone: "27361234" }],
+  CH: [{ address1: "Gotthardstrasse 17", city: "Zurich", postalCode: "8001", zoneCode: "ZH", phone: "445512345" }],
+  TH: [{ address1: "123 Sukhumvit Road", city: "Bangkok", postalCode: "10110", zoneCode: "BK", phone: "812345678" }],
+  JP: [{ address1: "1-1 Shibuya", city: "Tokyo", postalCode: "1500002", zoneCode: "TK", phone: "9012345678" }],
+  KR: [{ address1: "123 Gangnam-daero", city: "Seoul", postalCode: "06236", zoneCode: "SL", phone: "1012345678" }],
+  SG: [{ address1: "1 Raffles Place", city: "Singapore", postalCode: "048616", zoneCode: "SG", phone: "65551234" }],
+  CN: [{ address1: "8 Zhongguancun Street", city: "Beijing", postalCode: "100080", zoneCode: "BJ", phone: "1062512345" }],
+  AU: [{ address1: "1 Martin Place", city: "Sydney", postalCode: "2000", zoneCode: "NSW", phone: "291234567" }],
+  NZ: [{ address1: "157 Lambton Quay", city: "Wellington", postalCode: "6011", zoneCode: "WGN", phone: "44990010" }],
+  BR: [{ address1: "Av Paulista 1000", city: "Sao Paulo", postalCode: "01310100", zoneCode: "SP", phone: "11987654321" }],
+  MX: [{ address1: "Av Reforma 100", city: "Ciudad de Mexico", postalCode: "06600", zoneCode: "CMX", phone: "5512345678" }],
+  DE: [{ address1: "Unter den Linden 1", city: "Berlin", postalCode: "10117", zoneCode: "BE", phone: "3022310000" }],
+  FR: [{ address1: "1 Rue de Rivoli", city: "Paris", postalCode: "75001", zoneCode: "IDF", phone: "140205000" }],
+  IT: [{ address1: "Via del Corso 1", city: "Rome", postalCode: "00186", zoneCode: "RM", phone: "0639967700" }],
+  ES: [{ address1: "Gran Via 1", city: "Madrid", postalCode: "28013", zoneCode: "MD", phone: "915231234" }],
+  NL: [{ address1: "Herengracht 1", city: "Amsterdam", postalCode: "1015BA", zoneCode: "NH", phone: "205551234" }],
+};
+
+function randomInt(min: number, max: number): number {
+  return Math.floor(Math.random() * (max - min + 1)) + min;
+}
+
+function pick<T>(items: readonly T[]): T {
+  return items[Math.floor(Math.random() * items.length)] as T;
+}
+
+export function generateUsAddress(): CompactAddress {
+  const pool = Math.random() < 0.85 ? usTaxFree : usCities;
+  const [city, zipc, state, area] = pick(pool);
+  const num = randomInt(100, 9999);
+  const street = `${num} ${pick(usStreets)}`;
+  const tail = randomInt(1000, 9999);
+  return {
+    address1: street,
+    city,
+    postalCode: zipc,
+    zoneCode: state,
+    phone: `${area}555${tail}`,
+    countryCode: "US",
+  };
+}
+
+export function addressForCountry(country: string): CompactAddress | undefined {
+  if (country === "US") return generateUsAddress();
+  const entries = book[country];
+  if (!entries || entries.length === 0) return undefined;
+  const entry = pick(entries);
+  return { ...entry, countryCode: country };
 }
 
 export function currencyForCountry(country: string): string {
-  return countryCurrencies[country] ?? "USD";
+  return countryToCurrency[country] ?? "USD";
 }
 
-export function buildBuyerAddress(country: string, currency: string): BuyerAddress {
-  const preset = presets[country] ?? fallbackPreset;
+export function pickAddress(currency: string): CompactAddress {
+  const upper = (currency || "USD").toUpperCase();
+  const country = currencyToCountry[upper];
+  if (country && book[country] && shopifyPaymentsCountries.has(country)) {
+    return addressForCountry(country) as CompactAddress;
+  }
+  if (country === "US") return generateUsAddress();
+  if (country && book[country]) return addressForCountry(country) as CompactAddress;
+  for (const [cur, mapped] of Object.entries(currencyToCountry)) {
+    if (cur === upper && book[mapped] && shopifyPaymentsCountries.has(mapped)) {
+      return addressForCountry(mapped) as CompactAddress;
+    }
+  }
+  return generateUsAddress();
+}
+
+const firstNamePool: readonly string[] = [
+  "James", "John", "Robert", "Michael", "William", "David",
+  "Mary", "Patricia", "Jennifer", "Linda", "Thomas", "Charles",
+];
+
+const lastNamePool: readonly string[] = [
+  "Smith", "Johnson", "Williams", "Brown", "Jones", "Garcia",
+  "Miller", "Davis", "Rodriguez", "Wilson",
+];
+
+export function randomName(): readonly [string, string] {
+  return [pick(firstNamePool), pick(lastNamePool)];
+}
+
+const emailDomains: readonly string[] = ["gmail.com", "yahoo.com", "outlook.com", "hotmail.com"];
+
+export function generateEmail(firstName: string, lastName: string): string {
+  return `${firstName.toLowerCase()}${lastName.toLowerCase()}${randomInt(10, 9999)}@${pick(emailDomains)}`;
+}
+
+export function buildBuyerAddress(
+  compact: CompactAddress,
+  firstName: string,
+  lastName: string,
+): BuyerAddress {
+  const email = generateEmail(firstName, lastName);
   return {
-    street: preset.street,
-    address2: preset.address2,
-    city: preset.city,
-    state: preset.state,
-    postcode: preset.postcode,
-    country,
-    currency: currency || currencyForCountry(country),
-    latitude: preset.latitude,
-    longitude: preset.longitude,
-    firstName: "royo",
-    lastName: "almo",
-    phone: "+18103646394",
-    email: "roycarson20@gmail.com",
+    street: compact.address1,
+    address2: "",
+    city: compact.city,
+    state: compact.zoneCode,
+    postcode: compact.postalCode,
+    country: compact.countryCode,
+    firstName,
+    lastName,
+    phone: compact.phone,
+    email,
     emailChanged: false,
   };
+}
+
+export function genPageId(): string {
+  const hex = crypto.randomUUID().replace(/-/g, "");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12).toUpperCase()}-${hex.slice(12, 16).toUpperCase()}-${hex.slice(16, 20).toUpperCase()}-${hex.slice(20).toUpperCase()}`;
+}
+
+export function genAttemptToken(sourceId: string): string {
+  const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
+  let suffix = "";
+  for (let index = 0; index < 11; index += 1) {
+    suffix += alphabet[Math.floor(Math.random() * alphabet.length)];
+  }
+  return `${sourceId}-${suffix}`;
+}
+
+export function paymentReferer(checkoutUrl: string): string {
+  if (!checkoutUrl) return checkoutUrl;
+  if (checkoutUrl.includes("/payment")) return checkoutUrl;
+  const [baseRaw, query] = checkoutUrl.split("?", 2);
+  const base = (baseRaw ?? "").replace(/\/+$/, "");
+  const qs = query !== undefined ? `?${query}` : "";
+  const withLocale = /^(.*?\/checkouts\/cn\/[^/]+)\/[a-z]{2}-[a-z]{2}$/.exec(base);
+  if (withLocale?.[1]) return `${withLocale[1]}/payment${qs}`;
+  const cnOnly = /^(.*?\/checkouts\/cn\/[^/]+)$/.exec(base);
+  if (cnOnly?.[1]) return `${cnOnly[1]}/en-us/payment${qs}`;
+  const generic = /^(.*?\/checkouts\/[^/]+)$/.exec(base);
+  if (generic?.[1]) return `${generic[1]}/payment${qs}`;
+  return checkoutUrl;
 }

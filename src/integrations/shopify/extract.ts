@@ -1,3 +1,30 @@
+export type JsonRecord = Record<string, unknown>;
+
+export function asRecord(value: unknown): JsonRecord {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as JsonRecord)
+    : {};
+}
+
+export function asArray(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : [];
+}
+
+export function asString(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+export function extractBetween(text: string, start: string, end: string): string | null {
+  if (!text || !start || !end) return null;
+  const startIndex = text.indexOf(start);
+  if (startIndex < 0) return null;
+  const afterStart = text.slice(startIndex + start.length);
+  const endIndex = afterStart.indexOf(end);
+  if (endIndex < 0) return null;
+  const result = afterStart.slice(0, endIndex);
+  return result || null;
+}
+
 export function firstGroup(text: string, patterns: readonly RegExp[]): string {
   for (const pattern of patterns) {
     const match = pattern.exec(text);
@@ -6,144 +33,258 @@ export function firstGroup(text: string, patterns: readonly RegExp[]): string {
   return "";
 }
 
+const ENTITY_MAP: Readonly<Record<string, string>> = {
+  "&quot;": '"',
+  "&amp;": "&",
+  "&#39;": "'",
+};
+
+export function unescapeHtml(text: string): string {
+  return text.replace(/&quot;|&amp;|&#39;/g, (entity) => ENTITY_MAP[entity] ?? entity);
+}
+
 export function extractSessionToken(html: string, headers: Headers): string {
-  const cookies = headers.getSetCookie ? headers.getSetCookie() : [];
-  for (const value of cookies) {
-    const match = /checkout_one_session_token=([^;]+)/.exec(value);
-    if (match?.[1]) return match[1].trim();
-  }
   const headerToken = headers.get("x-checkout-one-session-token");
   if (headerToken) return headerToken.trim();
-  return firstGroup(html, [
-    /name=["']serialized-sessionToken["'][^>]*content=["']&quot;([^&]+)&quot;/i,
-    /name=["']serialized-sessionToken["'][^>]*content=["']([^"']+)["']/i,
-    /"serializedSessionToken"\s*:\s*"([^"]+)"/,
-    /data-session-token=["']([^"']+)["']/i,
-    /"sessionToken"\s*:\s*"([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)"/,
-  ]);
+
+  for (const [start, end] of [
+    ["name=serialized-sessionToken content='\"", "\"'"],
+    ['name="serialized-sessionToken" content=\'"', '"\'' ],
+    ['name="serialized-sessionToken" content="&quot;', "&quot;"],
+    ['name="serialized-sessionToken" content="', '"'],
+    ['"serializedSessionToken":"', '"'],
+    ['data-session-token="', '"'],
+    ['"sessionToken":"', '"'],
+  ] as const) {
+    const found = extractBetween(html, start, end);
+    if (found) return found.replace(/&quot;/g, "").trim().replace(/^["']|["']$/g, "");
+  }
+  return "";
 }
 
 export function extractQueueToken(html: string): string {
-  return firstGroup(html, [
-    /name=["']serialized-queueToken["'][^>]*content=["']&quot;([^&]+)&quot;/i,
-    /name=["']serialized-queueToken["'][^>]*content=["']([^"']+)["']/i,
-    /queueToken&quot;:&quot;([^&]+)&quot;/,
-    /"queueToken"\s*:\s*"([^"]+)"/,
-    /queueToken=([^&;]+)/,
-  ]);
+  const found =
+    extractBetween(html, "queueToken&quot;:&quot;", "&quot;") ??
+    extractBetween(html, '"queueToken":"', '"');
+  return found ? found.replace(/&quot;/g, "").trim() : "";
 }
 
-export function extractCheckoutUrl(html: string, finalUrl: string, location: string | null): string {
-  const fromHtml = firstGroup(html, [
-    /<meta name="serialized-initial-url" content="&quot;(https:\/\/[^&]+\/checkouts\/[^&]+)&quot;"/i,
-    /window\.location\s*=\s*["'](https:\/\/[^"']+\/checkouts\/[^"']+)["']/i,
-  ]);
-  if (fromHtml) return fromHtml;
-  if (location && location.includes("/checkouts/")) return location;
-  if (finalUrl.includes("/checkouts/")) return finalUrl;
-  return "";
-}
-
-export function extractCheckoutToken(checkoutUrl: string): string {
-  const match = /\/cn\/([^/?]+)/.exec(checkoutUrl);
+export function extractCheckoutSourceId(checkoutUrl: string): string {
+  const match = /\/checkouts\/cn\/([^/?]+)/.exec(checkoutUrl);
   return match?.[1] ?? "";
 }
 
+function findStableIdInGraphql(graphqlText: string, unescaped: string): string {
+  const merchLine = /"merchandiseLines"\s*:\s*\[\s*\{[^{}]*"stableId"\s*:\s*"([^"]+)"/.exec(
+    unescaped,
+  );
+  if (merchLine?.[1]) return merchLine[1];
+  const uuidLike =
+    /"stableId"\s*:\s*"([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})"/.exec(
+      unescaped,
+    );
+  if (uuidLike?.[1]) return uuidLike[1];
+
+  const sg = /"merchandiseLines"\s*:\s*\[\s*\{[^{}]*"stableId"\s*:\s*"([^"]+)"/.exec(graphqlText);
+  if (sg?.[1]) return sg[1];
+  const sgUuid =
+    /"stableId"\s*:\s*"([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})"/.exec(
+      graphqlText,
+    );
+  return sgUuid?.[1] ?? "";
+}
+
 export function extractStableId(html: string): string {
-  return firstGroup(html, [/stableId&quot;:&quot;([a-zA-Z0-9_-]+)&quot;/]);
+  const unescaped = unescapeHtml(html);
+  for (const pattern of [
+    /name="serialized-graphql" content="([^"]+)"/,
+    /name=serialized-graphql content='([^']+)'/,
+    /name=serialized-graphql content="([^"]+)"/,
+  ] as const) {
+    const match = pattern.exec(html);
+    if (match?.[1]) {
+      const graphql = unescapeHtml(match[1]);
+      const found = findStableIdInGraphql(graphql, unescaped);
+      if (found) return found;
+    }
+  }
+  const buyer = /"buyerProposal"[^{}]*"merchandiseLines"\s*:\s*\[\s*\{[^{}]*"stableId"\s*:\s*"([^"]+)"/.exec(
+    unescaped,
+  );
+  if (buyer?.[1]) return buyer[1];
+  const anyLine = /"merchandiseLines"\s*:\s*\[\s*\{[^{}]*"stableId"\s*:\s*"([^"]+)"/.exec(unescaped);
+  if (anyLine?.[1]) return anyLine[1];
+  const anyUuid =
+    /"stableId"\s*:\s*"([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})"/.exec(
+      unescaped,
+    );
+  return anyUuid?.[1] ?? "";
 }
 
-export function extractPaymentMethodIdentifier(html: string): string {
-  return firstGroup(html, [/paymentMethodIdentifier&quot;:&quot;([a-zA-Z0-9_-]+)&quot;/]);
+export function extractMerchandiseId(html: string, variantId: string): string {
+  const found =
+    extractBetween(html, "ProductVariantMerchandise/", "&quot;") ??
+    extractBetween(
+      html,
+      '"merchandiseId":"gid://shopify/ProductVariantMerchandise/',
+      '"',
+    );
+  return found ?? variantId;
 }
 
-export function extractCheckoutSignature(html: string): string {
-  return firstGroup(html, [
-    /checkoutCardsinkCallerIdentificationSignature&quot;:&quot;(eyJ[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+)&quot;/,
-    /checkoutCardsinkCallerIdentificationSignature&quot;:&quot;([a-zA-Z0-9_-]+)&quot;/,
-  ]);
+export function extractTaxesIncluded(html: string): boolean {
+  return /"taxesIncluded"\s*:\s*true/.test(unescapeHtml(html));
 }
 
 export function extractCurrency(html: string): string {
-  return firstGroup(html, [/&quot;currencyCode&quot;:&quot;([A-Z]{3})&quot;/]);
+  const unescaped = unescapeHtml(html);
+  const presentment = /"presentmentCurrency"\s*:\s*"([A-Z]{3})"/.exec(unescaped);
+  if (presentment?.[1]) return presentment[1];
+  const code = /"currencyCode"\s*:\s*"([A-Z]{3})"/.exec(unescaped);
+  return code?.[1] ?? "";
 }
 
-export function extractCountryCode(html: string): string {
-  return firstGroup(html, [/&quot;countryCode&quot;:&quot;([A-Z]{2})&quot;,&quot;/]);
-}
-
-const gatewayNames: Readonly<Record<string, string>> = {
-  shopify_payments: "Shopify Payments",
-  shop_pay: "Shop Pay",
+export type BuyerIdentityInfo = {
+  readonly currency: string;
+  readonly countryCode: string;
 };
 
-export function prettyGateway(name: string): string {
-  const normalized = name.trim().toLowerCase();
-  if (!normalized) return "";
-  const mapped = gatewayNames[normalized];
-  if (mapped) return mapped;
-  if (normalized.includes("shopify_payments")) return "Shopify Payments";
-  if (normalized.includes("shop_pay") || normalized.includes("shoppay")) return "Shop Pay";
-  if (normalized.includes("paypal")) return "PayPal";
-  if (normalized.includes("google") && normalized.includes("pay")) return "Google Pay";
-  if (normalized.includes("apple") && normalized.includes("pay")) return "Apple Pay";
-  return name.trim();
+export function extractBuyerIdentity(html: string): BuyerIdentityInfo {
+  const unescaped = unescapeHtml(html);
+  const pair =
+    /"presentmentCurrency"\s*:\s*"([A-Z]{3})"\s*,\s*"countryCode"\s*:\s*"([A-Z]{2})"/.exec(
+      unescaped,
+    );
+  if (pair?.[1] && pair[2]) return { currency: pair[1], countryCode: pair[2] };
+  const countryOnly = /"countryCode"\s*:\s*"([A-Z]{2})"\s*,\s*"market"/.exec(unescaped);
+  return { currency: "", countryCode: countryOnly?.[1] ?? "" };
 }
 
-export function extractPageGateway(html: string): string {
-  const gateways = [
-    ...html.matchAll(
-      /&quot;id&quot;:&quot;gid:\/\/shopify\/(DirectPaymentGateway|ManualPaymentGateway|OffsitePaymentGateway)\/\d+&quot;,&quot;name&quot;:&quot;([^&]+)&quot;/g,
-    ),
-  ].map((match) => ({ kind: match[1] ?? "", name: match[2] ?? "" }));
+export function extractBuildId(html: string): string {
+  const match = /"commitSha"\s*:\s*"([a-f0-9]{40})"/.exec(unescapeHtml(html));
+  return match?.[1] ?? "";
+}
 
-  for (const gateway of gateways) {
-    if (gateway.kind === "DirectPaymentGateway") {
-      const pretty = prettyGateway(gateway.name);
-      if (pretty) return pretty;
-    }
-  }
-  for (const gateway of gateways) {
-    const pretty = prettyGateway(gateway.name);
-    if (pretty) return pretty;
-  }
+export const PCI_BUILD_ID = "09497de";
 
-  const apps = [
-    ...html.matchAll(/appName&quot;:&quot;([a-zA-Z0-9_-]+)&quot;/g),
-    ...html.matchAll(/"appName"\s*:\s*"([a-zA-Z0-9_-]+)"/g),
-  ].map((match) => match[1] ?? "");
+export function extractPciBuild(html: string): string {
+  const match = /checkout\.pci\.shopifyinc\.com\/build\/([a-f0-9]{7,8})\//.exec(unescapeHtml(html));
+  return match?.[1] ?? PCI_BUILD_ID;
+}
 
-  for (const app of apps) {
-    const lower = app.toLowerCase();
-    if (["captcha", "analytics", "shipping", "delivery", "discount"].some((skip) => lower.includes(skip))) {
-      continue;
-    }
-    if (lower.includes("shopify-payments")) return "Shopify Payments";
-    if (lower.includes("paypal")) return "PayPal";
-    if (lower.includes("shop-pay")) return "Shop Pay";
-    if (lower.includes("google-pay")) return "Google Pay";
-    if (lower.includes("apple-pay")) return "Apple Pay";
-    if (lower.includes("adyen")) return "Adyen";
-    if (lower.includes("braintree")) return "Braintree";
-    if (lower.includes("klarna")) return "Klarna";
-    if (lower.includes("afterpay")) return "Afterpay";
-    if (lower.includes("amazon")) return "Amazon Pay";
+export function extractTransformerFingerprint(html: string): string {
+  const unescaped = unescapeHtml(html);
+  const match =
+    /"transformerFingerprintV2"\s*:\s*"([^"]+)"/.exec(unescaped) ??
+    /transformerFingerprintV2&quot;:&quot;([^&]+)&quot;/.exec(html);
+  return match?.[1] ?? "";
+}
+
+export function extractIdentificationSignature(html: string): string {
+  const unescaped = unescapeHtml(html);
+  const patterns: readonly RegExp[] = [
+    /checkoutCardsinkCallerIdentificationSignature":"([^"]+)"/,
+    /"identificationSignature"\s*:\s*"([^"]+)"/,
+    /"callerIdentificationSignature"\s*:\s*"([^"]+)"/,
+    /"identification_signature"\s*:\s*"([^"]+)"/,
+    /checkoutCardsinkCallerIdentificationSignature&quot;:&quot;([^&]+)&quot;/,
+    /identificationSignature&quot;:&quot;([^&]+)&quot;/,
+  ];
+  for (const pattern of patterns) {
+    const match = pattern.exec(unescaped) ?? pattern.exec(html);
+    if (match?.[1]) return match[1].replace(/&quot;/g, "").trim().replace(/^["']|["']$/g, "");
   }
   return "";
 }
 
-export function extractCaptchaSitekey(html: string): string {
+export type ScriptSignature = {
+  readonly signature: string;
+  readonly signatureUuid: string;
+};
+
+export function extractScriptSignature(html: string): ScriptSignature {
+  const unescaped = unescapeHtml(html);
+  const sig =
+    /"signature"\s*:\s*"([^"]+)"/.exec(unescaped) ??
+    /signature&quot;:&quot;([^&]+)&quot;/.exec(html);
+  const uuid =
+    /"signatureUuid"\s*:\s*"([^"]+)"/.exec(unescaped) ??
+    /signatureUuid&quot;:&quot;([^&]+)&quot;/.exec(html);
+  return {
+    signature: sig?.[1]?.replace(/&quot;/g, "").trim().replace(/^["']|["']$/g, "") ?? "",
+    signatureUuid: uuid?.[1]?.replace(/&quot;/g, "").trim().replace(/^["']|["']$/g, "") ?? "",
+  };
+}
+
+export function extractPaymentSessionScope(html: string): string {
+  const unescaped = unescapeHtml(html);
+  for (const pattern of [
+    /"paymentSessionScope":"([^"]+)"/,
+    /paymentSessionScope&quot;:&quot;([^&]+)&quot;/,
+    /"payment_session_scope":"([^"]+)"/,
+  ] as const) {
+    const match = pattern.exec(unescaped) ?? pattern.exec(html);
+    if (match?.[1]) return match[1];
+  }
+  return "";
+}
+
+export function extractPaymentMethodIdentifier(html: string): string {
   return firstGroup(html, [
-    /data-sitekey=["']([0-9a-f-]{36})["']/i,
-    /siteKey&quot;:&quot;([0-9a-f-]{36})/i,
-    /"siteKey"\s*:\s*"([0-9a-f-]{36})"/i,
-    /"sitekey"\s*:\s*"([0-9a-f-]{36})"/i,
+    /paymentMethodIdentifier&quot;:&quot;([a-zA-Z0-9_-]+)&quot;/,
+    /"paymentMethodIdentifier"\s*:\s*"([a-zA-Z0-9_-]+)"/,
   ]);
 }
 
-export function extractCaptchaRqdata(html: string): string {
-  return firstGroup(html, [
-    /rqdata&quot;:&quot;([^&"]{10,})&quot;/,
-    /"rqdata"\s*:\s*"([^"]{10,})"/,
-  ]);
+export function extractSessionIdentifier(html: string): string {
+  for (const [start, end] of [
+    ["name=serialized-checkoutSessionIdentifier content='\"", "\"'"],
+    ['name="serialized-checkoutSessionIdentifier" content=\'"', '"\'' ],
+    ['name="serialized-checkoutSessionIdentifier" content="', '"'],
+    ['name="serialized-checkoutSessionIdentifier" content="&quot;', "&quot;"],
+  ] as const) {
+    const found = extractBetween(html, start, end);
+    if (found) return found.replace(/&quot;/g, "").trim().replace(/^["']|["']$/g, "");
+  }
+  return "";
+}
+
+export function extractSourceToken(html: string): string {
+  for (const [start, end] of [
+    ["name=serialized-sourceToken content='\"", "\"'"],
+    ['name="serialized-sourceToken" content=\'"', '"\'' ],
+    ['name="serialized-sourceToken" content="', '"'],
+    ['name="serialized-sourceToken" content="&quot;', "&quot;"],
+  ] as const) {
+    const found = extractBetween(html, start, end);
+    if (found) return found.replace(/&quot;/g, "").trim().replace(/^["']|["']$/g, "");
+  }
+  return "";
+}
+
+export function extractSourceType(html: string): string {
+  for (const [start, end] of [
+    ["name=serialized-sourceType content='\"", "\"'"],
+    ['name="serialized-sourceType" content=\'"', '"\'' ],
+    ['name="serialized-sourceType" content="', '"'],
+    ['name="serialized-sourceType" content="&quot;', "&quot;"],
+  ] as const) {
+    const found = extractBetween(html, start, end);
+    if (found) return found.replace(/&quot;/g, "").trim().replace(/^["']|["']$/g, "");
+  }
+  return "cn";
+}
+
+export function extractCheckoutUrl(
+  html: string,
+  finalUrl: string,
+  location: string | null,
+): string {
+  const fromMeta = /<meta name="serialized-initial-url" content="&quot;(https:\/\/[^&]+\/checkouts\/[^&]+)&quot;"/.exec(
+    html,
+  );
+  if (fromMeta?.[1]) return fromMeta[1];
+  if (finalUrl.includes("/checkouts/")) return finalUrl;
+  if (location && location.includes("/checkouts/")) return location;
+  return "";
 }

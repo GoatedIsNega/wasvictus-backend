@@ -1,14 +1,7 @@
 import type { ParsedCard } from "@/models/card";
 import type { GoodSite } from "@/integrations/shopify/sites";
-import { classifyCode, isCaptchaCode, retryableResults } from "@/integrations/shopify/classify";
-import {
-  createCardSession,
-  createSession,
-  loadCartAndStock,
-  pollForReceipt,
-  sendProposal,
-  sendSubmit,
-} from "@/integrations/shopify/checkout";
+import { processShopifyCard } from "@/integrations/shopify/checkout";
+import { classifyCode, retryableResults } from "@/integrations/shopify/classify";
 
 export type ShopifyVerdict = "charged" | "approved" | "declined" | "error";
 
@@ -19,16 +12,29 @@ export type ShopifyRunResult = {
   readonly price: string;
 };
 
-function finalize(
-  response: string,
-  verdict: ShopifyVerdict,
-  gateway: string,
-  price: string,
-): ShopifyRunResult {
-  if (isCaptchaCode(response)) {
-    return { response: "CARD_DECLINED", verdict: "declined", gateway, price };
+const declinedPrefixes: readonly string[] = [
+  "CARD_DECLINED",
+  "INSUFFICIENT_FUNDS",
+  "INCORRECT_NUMBER",
+  "EXPIRED_CARD",
+  "INVALID_CVC",
+  "INCORRECT_CVC",
+  "INCORRECT_ZIP",
+  "INCORRECT_PIN",
+  "INCORRECT_ADDRESS",
+  "NAME_MISMATCH",
+  "DO_NOT_HONOR",
+  "PAYMENT_METHOD_NOT_AVAILABLE",
+];
+
+function classifyFailure(message: string): ShopifyVerdict {
+  const upper = message.trim().toUpperCase();
+  const code = upper.split(":")[0]?.trim() ?? upper;
+  for (const prefix of declinedPrefixes) {
+    if (code.startsWith(prefix) || upper.startsWith(prefix)) return "declined";
   }
-  return { response, verdict, gateway, price };
+  const classified = classifyCode(code);
+  return classified.verdict;
 }
 
 export async function runShopifyCheckout(
@@ -37,65 +43,34 @@ export async function runShopifyCheckout(
   proxyUrl: string | undefined,
   nativeFetch: typeof fetch,
 ): Promise<ShopifyRunResult> {
-  const session = createSession(site.site, proxyUrl, nativeFetch);
-  const variantId = site.variantId;
+  void nativeFetch;
   const price = site.amount.toFixed(2);
+  const outcome = await processShopifyCard(
+    {
+      number: card.number,
+      month: card.month,
+      year: card.year,
+      cvv: card.cvv,
+    },
+    site.site,
+    site.variantId || null,
+    proxyUrl,
+  );
 
-  const cart = await loadCartAndStock(session, variantId);
-  if (!cart) {
-    return finalize("SESSION_TOKEN_EMPTY", "error", "Unknown", price);
-  }
-  if (cart.outOfStock) {
-    return finalize("OUT_OF_STOCK", "declined", "Unknown", price);
-  }
-  if (!cart.checkoutSignature) {
-    return finalize("PROCESSING_UNKNOWN", "error", "Unknown", price);
-  }
-
-  const cctoken = await createCardSession(session, card, cart.address);
-  if (!cctoken) {
-    return finalize("PROCESSING_UNKNOWN", "error", "Unknown", price);
-  }
-
-  const proposal = await sendProposal(session, cart, variantId, price, null, "");
-  if (!proposal) {
-    return finalize("PROCESSING_UNKNOWN", "error", "Unknown", price);
-  }
-
-  const gateway = proposal.gateway !== "Unknown" ? proposal.gateway : cart.pageGateway || "Unknown";
-  const reportPrice = proposal.price && proposal.price !== "0.00" ? proposal.price : price;
-
-  const submit = await sendSubmit(session, cart, proposal, variantId, cctoken, null);
-  if (!submit) {
-    return finalize("PROCESSING_UNKNOWN", "error", gateway, reportPrice);
-  }
-
-  if (submit.receiptId) {
-    const poll = await pollForReceipt(session, cart, submit.receiptId);
-    if (poll) {
-      if (poll.status === "confirmed") {
-        return finalize("ORDER_PLACED", "charged", gateway, reportPrice);
-      }
-      if (poll.status === "approved") {
-        return finalize(poll.message, "approved", gateway, reportPrice);
-      }
-      if (poll.status === "declined") {
-        return finalize(poll.message, "declined", gateway, reportPrice);
-      }
-      return finalize(poll.message, "error", gateway, reportPrice);
+  if (outcome.success) {
+    if (outcome.message === "ORDER_PAID") {
+      return { response: outcome.message, verdict: "charged", gateway: outcome.gateway, price: outcome.price || price };
     }
-    if (submit.receiptType === "ProcessedReceipt") {
-      return finalize("ORDER_PLACED", "charged", gateway, reportPrice);
-    }
-    return finalize("PROCESSING_STUCK", "error", gateway, reportPrice);
+    return { response: outcome.message, verdict: "approved", gateway: outcome.gateway, price: outcome.price || price };
   }
 
-  if (submit.errorCode) {
-    const classified = classifyCode(submit.errorCode);
-    return finalize(classified.response, classified.verdict, gateway, reportPrice);
-  }
-
-  return finalize("PROCESSING_UNKNOWN", "error", gateway, reportPrice);
+  const verdict = classifyFailure(outcome.message);
+  return {
+    response: outcome.message,
+    verdict,
+    gateway: outcome.gateway,
+    price: outcome.price || price,
+  };
 }
 
 export function isRetryableResult(response: string): boolean {
