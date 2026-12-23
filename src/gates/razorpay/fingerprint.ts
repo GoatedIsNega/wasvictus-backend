@@ -110,6 +110,16 @@ export function randomId(length = 14): string {
   return result;
 }
 
+const emailDomains: readonly string[] = [
+  "gmail.com", "yahoo.com", "outlook.com", "hotmail.com", "protonmail.com",
+];
+
+export function randomEmail(): string {
+  const local = randomId(12).toLowerCase().replace(/[^a-z0-9]/g, "") || "user";
+  const domain = pick(emailDomains);
+  return `${local}${Math.floor(Math.random() * 9000 + 1000)}@${domain}`;
+}
+
 export function createFingerprint(): Fingerprint {
   const [userAgent, chromeVersion, osPlatform] = pick(userAgents);
   const [screenWidth, screenHeight, colorDepth] = pick(screenResolutions);

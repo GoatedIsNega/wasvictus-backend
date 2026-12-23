@@ -8,6 +8,7 @@ import {
   fetchForex,
   fetchIin,
 } from "@/gates/razorpay/client";
+import { randomEmail } from "@/gates/razorpay/fingerprint";
 import type { RazorpayOrder } from "@/gates/razorpay/client";
 
 const baseUrl = "https://sudhafashionvizag.com";
@@ -168,7 +169,7 @@ export const gate: GateModule = {
           id: 0,
           first_name: "dee",
           last_name: "S",
-          email: "gjfj@gmail.com",
+          email: randomEmail(),
           address: ["99, Promenade Road, Near Thoms Bakry, Frazer Town", null],
           country: "IN",
           city: "Bangalore",

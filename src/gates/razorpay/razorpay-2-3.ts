@@ -8,6 +8,7 @@ import {
   fetchForex,
   fetchIin,
 } from "@/gates/razorpay/client";
+import { randomEmail } from "@/gates/razorpay/fingerprint";
 import type { RazorpayOrder } from "@/gates/razorpay/client";
 
 const baseUrl = "https://bydigitaltreasures.in";
@@ -219,7 +220,7 @@ export const gate: GateModule = {
           state: "NY",
           postcode: "10081",
           country: "US",
-          email: "darkcheck@indigobook.com",
+          email: randomEmail(),
           phone: "+16000890771",
         },
         create_account: false,

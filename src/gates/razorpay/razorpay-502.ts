@@ -7,6 +7,7 @@ import {
   fetchForex,
   fetchIin,
 } from "@/gates/razorpay/client";
+import { randomEmail } from "@/gates/razorpay/fingerprint";
 import type { RazorpayOrder } from "@/gates/razorpay/client";
 
 const baseUrl = "https://impexbeauty.in";
@@ -152,7 +153,7 @@ export const gate: GateModule = {
         billing_state: "KA",
         billing_postcode: "560033",
         billing_phone: "+918025800168",
-        billing_email: "rahulsa09@gmail.com",
+        billing_email: randomEmail(),
         [`cart[${cartKey}][qty]`]: "1",
         "shipping_method[0]": "flat_rate:1",
         payment_method: "razorpay",
