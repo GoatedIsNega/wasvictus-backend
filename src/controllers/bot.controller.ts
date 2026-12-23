@@ -5,6 +5,7 @@ import type { BotService } from "@/services/bot.service";
 import type { GateService } from "@/services/gate.service";
 import type { LeaderboardService } from "@/services/leaderboard.service";
 import type { MyntraService } from "@/services/myntra.service";
+import type { SwiggyService } from "@/services/swiggy.service";
 
 export type BotController = {
   readonly register: (body: unknown) => Promise<Response>;
@@ -36,6 +37,10 @@ export type BotController = {
   readonly myntraSessionStatus: (telegramId: string) => Promise<Response>;
   readonly myntraClearSession: (body: unknown) => Promise<Response>;
   readonly myntraCheck: (body: unknown) => Promise<Response>;
+  readonly swiggyRequestOtp: (body: unknown) => Promise<Response>;
+  readonly swiggyVerifyOtp: (body: unknown) => Promise<Response>;
+  readonly swiggySessionStatus: (telegramId: string) => Promise<Response>;
+  readonly swiggyClearSession: (body: unknown) => Promise<Response>;
 };
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -87,6 +92,7 @@ export function createBotController(
   leaderboards: LeaderboardService,
   gates: GateService,
   myntra: MyntraService,
+  swiggy: SwiggyService,
 ): BotController {
   return {
     async gates() {
@@ -344,6 +350,36 @@ export function createBotController(
         fetch,
       });
       return ok(result);
+    },
+
+    async swiggyRequestOtp(body) {
+      const record = asRecord(body);
+      const result = await swiggy.requestOtp(
+        requireString(record, "telegramId"),
+        requireString(record, "mobile"),
+        optionalString(record, "proxy"),
+      );
+      return ok(result);
+    },
+
+    async swiggyVerifyOtp(body) {
+      const record = asRecord(body);
+      const result = await swiggy.verifyOtp(
+        requireString(record, "telegramId"),
+        requireString(record, "otp"),
+        optionalString(record, "proxy"),
+      );
+      return ok(result);
+    },
+
+    async swiggySessionStatus(telegramId) {
+      return ok(await swiggy.sessionStatus(telegramId));
+    },
+
+    async swiggyClearSession(body) {
+      const record = asRecord(body);
+      const cleared = await swiggy.clearSession(requireString(record, "telegramId"));
+      return ok({ cleared });
     },
   };
 }

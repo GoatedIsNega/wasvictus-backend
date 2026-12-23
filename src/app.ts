@@ -17,6 +17,7 @@ import { createHitNotifier } from "@/integrations/hit-notifier";
 import { createFallbackProxyPool } from "@/integrations/fallback-proxy";
 import { createLeaderboardRepository } from "@/repositories/leaderboard.repository";
 import { createMyntraSessionRepository } from "@/repositories/myntra-session.repository";
+import { createSwiggySessionRepository } from "@/repositories/swiggy-session.repository";
 import { createSubscriptionRepository } from "@/repositories/subscription.repository";
 import { createUserRepository } from "@/repositories/user.repository";
 import { createHealthRoutes } from "@/routes/health.routes";
@@ -27,6 +28,7 @@ import { createCheckouterService } from "@/services/checkouter.service";
 import { createGateService } from "@/services/gate.service";
 import { createLeaderboardService } from "@/services/leaderboard.service";
 import { createMyntraService } from "@/services/myntra.service";
+import { createSwiggyService } from "@/services/swiggy.service";
 
 export function createApp(config: AppConfig) {
   const logger = createLogger(config.logLevel);
@@ -60,6 +62,7 @@ export function createApp(config: AppConfig) {
   const accountRepository = createAccountRepository(sql);
   const batchRepository = createBatchRepository(sql);
   const leaderboardRepository = createLeaderboardRepository(sql);
+  const swiggySessionRepository = createSwiggySessionRepository(sql);
   const myntraSessionRepository = createMyntraSessionRepository(sql);
   const checkouterService = createCheckouterService(
     createBinLookup(fetch),
@@ -81,6 +84,7 @@ export function createApp(config: AppConfig) {
     createLeaderboardService(leaderboardRepository),
     gateService,
     createMyntraService(myntraSessionRepository, checkouterService, fallbackPool),
+    createSwiggyService(swiggySessionRepository),
   );
 
   return new Elysia()

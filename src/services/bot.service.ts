@@ -112,7 +112,17 @@ export function createBotService(
     async addProxy(telegramId, input) {
       const user = await requireUser(telegramId);
       invalidateActiveProxy(telegramId);
-      return accounts.addProxy({ ...input, userId: user.id });
+      const saved = await accounts.addProxy({ ...input, userId: user.id });
+      const result = await proxyChecker.check(saved.url);
+      const status = result.ok ? "valid" : "disabled";
+      await accounts.updateProxyResult(
+        user.id,
+        saved.id,
+        status,
+        result.latencyMs,
+        result.ok ? result.ip : "",
+      );
+      return { ...saved, status };
     },
 
     async deleteProxy(telegramId, proxyId) {

@@ -138,5 +138,27 @@ export function createBotRoutes(controller: BotController) {
         url: t.String({ minLength: 1 }),
         proxy: t.Optional(t.Nullable(t.String())),
       }),
+    })
+    .post("/swiggy/login", ({ body }) => controller.swiggyRequestOtp(body), {
+      body: t.Object({
+        telegramId,
+        mobile: t.String({ minLength: 1 }),
+        proxy: t.Optional(t.Nullable(t.String())),
+      }),
+    })
+    .post("/swiggy/otp", ({ body }) => controller.swiggyVerifyOtp(body), {
+      body: t.Object({
+        telegramId,
+        otp: t.String({ minLength: 1 }),
+        proxy: t.Optional(t.Nullable(t.String())),
+      }),
+    })
+    .get("/swiggy/session", ({ query }) => controller.swiggySessionStatus(query.telegramId), {
+      query: t.Object({ telegramId }),
+    })
+    .delete("/swiggy/session", ({ query }) =>
+      controller.swiggyClearSession({ telegramId: query.telegramId }),
+    {
+      query: t.Object({ telegramId }),
     });
 }

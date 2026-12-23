@@ -210,7 +210,7 @@ async function fetchStoreCountry(
         continue;
       }
     }
-    await Bun.sleep(400);
+    await Bun.sleep(200);
   }
   return { country: "", shipsTo: [] };
 }
@@ -252,7 +252,7 @@ export async function fetchCheapestViaSortkey(
     referer: `${domain}/`,
   };
   try {
-    await Bun.sleep(300 + Math.random() * 600);
+    await Bun.sleep(120 + Math.random() * 200);
     const response = await session.request(`${domain}/api/2024-01/graphql.json`, {
       method: "POST",
       headers,
@@ -367,7 +367,7 @@ async function storefrontCartAdd(
       });
       break;
     } catch {
-      if (attempt < 2) await Bun.sleep(500 + attempt * 500);
+      if (attempt < 2) await Bun.sleep(300 + attempt * 200);
     }
   }
   if (!response) return { ok: false, message: "Change Proxy" };
@@ -789,7 +789,7 @@ export async function processShopifyCard(
         warmOk = true;
         break;
       } catch (error) {
-        if (attempt < 1) await Bun.sleep(500);
+        if (attempt < 1) await Bun.sleep(300);
         else void error;
       }
     }
@@ -866,7 +866,7 @@ export async function processShopifyCard(
     let crtry = 0;
     while ((!checkout.checkoutUrl || !checkout.text || isWafBlock(checkout.text)) && crtry < 2) {
       crtry += 1;
-      await Bun.sleep(1000 + crtry * 1000);
+      await Bun.sleep(600 + crtry * 500);
       checkout = await resolveCheckoutAfterCart(session, ourl, cartHtml, ckCountry);
     }
     if (checkout.checkoutUrl === "AUTH_REQUIRED") {
@@ -882,7 +882,7 @@ export async function processShopifyCard(
     const checkoutUrl = checkout.checkoutUrl;
     const checkoutText = checkout.text;
     const checkoutOrigin = new URL(checkoutUrl).host;
-    await Bun.sleep(500);
+    await Bun.sleep(250);
 
     const sourceId =
       extractCheckoutSourceId(checkoutUrl) ||
@@ -1177,7 +1177,7 @@ export async function processShopifyCard(
       let realErr = extractRealErrorFromText(p1.text);
       const upperErr = (realErr ?? "").toUpperCase();
       if (upperErr.includes("INVALID_VARIABLE")) {
-        await Bun.sleep(800);
+        await Bun.sleep(400);
         delete proposalVariables.checkpointData;
         proposalVariables.queueToken = queueToken || "";
         p1 = await gqlCall(session, "Proposal", gqlHeaders, proposalPayload, checkoutText, checkoutOrigin, buildId || null);
@@ -1249,7 +1249,7 @@ export async function processShopifyCard(
     }
 
     if (deliveryTypeName === "PendingTerms") {
-      await Bun.sleep(1500);
+      await Bun.sleep(700);
       p1 = await gqlCall(session, "Proposal", gqlHeaders, proposalPayload, checkoutText, checkoutOrigin, buildId || null);
       if (p1.text === "Change Proxy") {
         return { success: false, message: "Change Proxy", gateway: gatewayFinal, price: priceFallback, currency };
@@ -1424,7 +1424,7 @@ export async function processShopifyCard(
       positiveAmount(checkoutTotal) === null && positiveAmount(totalAmount) === null;
     if (needsTotalPoll) {
       for (let pollIdx = 0; pollIdx < P2_TOTAL_POLL_MAX; pollIdx += 1) {
-        await Bun.sleep(Math.min(1000 + 200 * pollIdx, 2500));
+        await Bun.sleep(Math.min(600 + 150 * pollIdx, 1200));
         p1 = await gqlCall(session, "Proposal", gqlHeaders, proposalPayload, checkoutText, checkoutOrigin, buildId || null);
         if (p1.text === "Change Proxy") {
           return { success: false, message: "Change Proxy", gateway: gatewayFinal, price: priceFallback, currency };
@@ -1517,12 +1517,12 @@ export async function processShopifyCard(
           body: JSON.stringify(vaultPayload),
         });
         if (response.status === 429) {
-          await Bun.sleep(3000);
+          await Bun.sleep(500);
           continue;
         }
         if (response.status !== 200 && response.status !== 201) {
           vaultLastError = `PCI HTTP ${response.status}`;
-          await Bun.sleep(800);
+          await Bun.sleep(400);
           continue;
         }
         const payload = (await response.json()) as unknown;
@@ -1532,10 +1532,10 @@ export async function processShopifyCard(
           break;
         }
         vaultLastError = "PCI id missing";
-        await Bun.sleep(800);
+        await Bun.sleep(400);
       } catch (error) {
         vaultLastError = `PCI error: ${String((error as Error).message)}`;
-        await Bun.sleep(1000);
+        await Bun.sleep(500);
       }
     }
     if (!vaultToken) {
@@ -1723,7 +1723,7 @@ export async function processShopifyCard(
       submitText.includes("Your order total has changed") ||
       submitText.includes("TOTAL_NEW_TOTAL_MUST_BE_ACCEPTED")
     ) {
-      await Bun.sleep(1500);
+      await Bun.sleep(700);
       const retryProposal = await gqlCall(session, "Proposal", gqlHeaders, proposalPayload, checkoutText, checkoutOrigin, buildId || null);
       if (retryProposal.text === "Change Proxy") {
         return { success: false, message: "Change Proxy", gateway: gatewayFinal, price: reportTotal, currency };
@@ -1833,7 +1833,7 @@ export async function processShopifyCard(
     } else if (resultTypename === "TooManyRequests") {
       return { success: false, message: "TOO_MANY_REQUESTS", gateway: gatewayFinal, price: reportTotal, currency };
     } else if (resultTypename === "Throttled") {
-      await Bun.sleep(1500);
+      await Bun.sleep(700);
       return { success: false, message: "Throttled", gateway: gatewayFinal, price: reportTotal, currency };
     } else if (resultTypename === "CheckpointDenied") {
       return { success: false, message: "CheckpointDenied", gateway: gatewayFinal, price: reportTotal, currency };
@@ -1853,11 +1853,11 @@ export async function processShopifyCard(
     let lastServerDelay: number | null = null;
     for (let attempt = 0; attempt < RECEIPT_POLL_MAX + 2; attempt += 1) {
       if (attempt === 0) {
-        await Bun.sleep(2000);
+        await Bun.sleep(1000);
       } else if (lastServerDelay !== null) {
-        await Bun.sleep((lastServerDelay + 0.2) * 1000);
+        await Bun.sleep((lastServerDelay + 0.1) * 1000);
       } else {
-        await Bun.sleep(Math.min(1200 + 350 * attempt, 3500));
+        await Bun.sleep(Math.min(700 + 250 * attempt, 2000));
       }
 
       let finalText = "";
@@ -1874,11 +1874,11 @@ export async function processShopifyCard(
         finalText = '{"errors":[{"message":"poll timeout"}]}';
       }
       if (status === 429) {
-        await Bun.sleep(1000);
+        await Bun.sleep(500);
         continue;
       }
       if (isWafBlock(finalText)) {
-        await Bun.sleep(3500);
+        await Bun.sleep(1500);
         continue;
       }
       let pj: Json;
