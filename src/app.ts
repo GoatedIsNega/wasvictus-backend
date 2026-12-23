@@ -50,7 +50,7 @@ export function createApp(config: AppConfig) {
     createGateResponseRepository(),
     createBinLookup(fetch),
     createHitNotifier(fetch),
-    createFallbackProxyPool(sql),
+    createFallbackProxyPool(),
   );
   const userRepository = createUserRepository(sql);
   const subscriptionRepository = createSubscriptionRepository(sql);

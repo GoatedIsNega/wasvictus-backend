@@ -5,7 +5,7 @@ import { parseCard } from "@/models/card";
 import { parseProxy } from "@/models/proxy";
 import type { GateRepository } from "@/repositories/gate.repository";
 import type { GateResponseRepository } from "@/repositories/gate-response.repository";
-import type { GateInfo } from "@/models/gate";
+import type { GateInfo, GateResult } from "@/models/gate";
 import type { BinLookup } from "@/integrations/bin-lookup";
 import type { HitNotifier } from "@/integrations/hit-notifier";
 import type { FallbackProxyPool } from "@/integrations/fallback-proxy";
@@ -114,60 +114,60 @@ export function createGateService(
         responseRepository.append(gateName, response);
         return response;
       }
-      const selectedProxy: ParsedProxy | undefined = proxyResult?.ok ? proxyResult.proxy : undefined;
-      const proxyUrl = selectedProxy?.url ?? proxy;
+      const customProxy: ParsedProxy | undefined = proxyResult?.ok ? proxyResult.proxy : undefined;
 
       const binPromise = bins.find(cardResult.card.number.slice(0, 6));
 
-      let result = await gate.check({
-        cc,
-        card: cardResult.card,
-        proxy: proxyUrl,
-        parsedProxy: selectedProxy,
-        fetch,
-      });
-      for (
-        let attempt = 1;
-        attempt < transientAttempts && result.status === "error" && isTransient(result.response);
-        attempt += 1
-      ) {
-        await sleep(transientDelayMs * attempt);
-        result = await gate.check({
+      const runGate = async (active: ParsedProxy | undefined): Promise<GateResult> => {
+        let outcome = await gate.check({
           cc,
           card: cardResult.card,
-          proxy: proxyUrl,
-          parsedProxy: selectedProxy,
+          proxy: active?.url,
+          parsedProxy: active,
           fetch,
         });
-      }
-
-      let activeProxy: ParsedProxy | undefined = selectedProxy;
-      if (
-        result.status === "error" &&
-        isBlockedDirect(result.response) &&
-        selectedProxy === undefined &&
-        fallbackPool !== undefined
-      ) {
-        for (let attempt = 0; attempt < fallbackAttempts; attempt += 1) {
-          if (overBudget(startedAt)) break;
-          const fallback = await fallbackPool.pick();
-          if (!fallback) break;
-          const fallbackResult = await gate.check({
+        for (
+          let attempt = 1;
+          attempt < transientAttempts && outcome.status === "error" && isTransient(outcome.response);
+          attempt += 1
+        ) {
+          await sleep(transientDelayMs * attempt);
+          outcome = await gate.check({
             cc,
             card: cardResult.card,
-            proxy: fallback.url,
-            parsedProxy: fallback,
+            proxy: active?.url,
+            parsedProxy: active,
             fetch,
           });
-          if (isProxyError(fallbackResult.response) || isBlockedDirect(fallbackResult.response)) {
-            fallbackPool.markFailed(fallback);
-            continue;
-          }
-          fallbackPool.markSuccess(fallback);
-          result = fallbackResult;
-          activeProxy = fallback;
-          break;
         }
+        return outcome;
+      };
+
+      let activeProxy: ParsedProxy | undefined = customProxy;
+      let result: GateResult;
+
+      if (customProxy !== undefined) {
+        result = await runGate(customProxy);
+      } else if (fallbackPool !== undefined) {
+        activeProxy = fallbackPool.pick();
+        result = await runGate(activeProxy);
+        for (let attempt = 0; attempt < fallbackAttempts; attempt += 1) {
+          if (overBudget(startedAt)) break;
+          if (!(isProxyError(result.response) || isBlockedDirect(result.response))) break;
+          if (activeProxy !== undefined) {
+            fallbackPool.markFailed(activeProxy);
+          }
+          const next = fallbackPool.pick();
+          if (next === undefined) break;
+          activeProxy = next;
+          result = await runGate(activeProxy);
+          if (!(isProxyError(result.response) || isBlockedDirect(result.response))) {
+            fallbackPool.markSuccess(activeProxy);
+            break;
+          }
+        }
+      } else {
+        result = await runGate(undefined);
       }
       const timetaken = formatTimetaken(performance.now() - startedAt);
       const bin = await binPromise;
