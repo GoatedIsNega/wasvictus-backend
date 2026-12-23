@@ -91,6 +91,23 @@ export function createMyntraService(
           "No usable Myntra cookies found. Paste the full browser Cookie header.",
         );
       }
+      // Not logged in unless we have at least one auth cookie. (_xsrf is kept when
+      // present but is only needed for add-to-cart, not for the session check.)
+      const hasAuth =
+        trimmed.keys.includes("at") ||
+        trimmed.keys.includes("user_session") ||
+        trimmed.keys.includes("user_uuid") ||
+        trimmed.keys.includes("uidx");
+      if (!hasAuth) {
+        return {
+          saved: false,
+          message:
+            "Cookie is missing a login cookie (at / user_session). Copy the full Cookie header while logged in to myntra.com.",
+          addressReady: false,
+          keys: trimmed.keys,
+          updatedAt: "",
+        };
+      }
       const verification = await verify(trimmed.cookie, proxy);
       if (!verification.ok) {
         return {

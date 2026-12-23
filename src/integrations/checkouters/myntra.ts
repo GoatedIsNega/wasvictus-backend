@@ -17,13 +17,71 @@ function asRecord(value: unknown): JsonRecord {
 
 type CookieJar = Map<string, string>;
 
+function parseCookiePairInto(jar: CookieJar, part: string): void {
+  let segment = part.trim();
+  if (!segment) return;
+  if (segment.toLowerCase().startsWith("cookie:")) {
+    segment = segment.slice(segment.indexOf(":") + 1).trim();
+  }
+  // "name<TAB>value" (tab-separated cookie-editor export)
+  if (segment.includes("\t") && !segment.includes("=")) {
+    const [name, ...rest] = segment.split("\t");
+    const value = rest.join("\t").trim();
+    if (name?.trim() && value) jar.set(name.trim(), value);
+    return;
+  }
+  const index = segment.indexOf("=");
+  if (index <= 0) return;
+  const name = segment.slice(0, index).trim();
+  const value = segment.slice(index + 1).trim();
+  if (name && !name.includes(" ") && !name.includes("\t")) {
+    jar.set(name, value);
+  }
+}
+
+function parseCookieJson(jar: CookieJar, raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("[") && !trimmed.startsWith("{")) return false;
+  try {
+    const data = JSON.parse(trimmed) as unknown;
+    if (Array.isArray(data)) {
+      for (const entry of data) {
+        if (entry && typeof entry === "object") {
+          const record = entry as Record<string, unknown>;
+          const name = record.name ?? record.key;
+          const value = record.value;
+          if (typeof name === "string" && name && (typeof value === "string" || typeof value === "number")) {
+            jar.set(name, String(value));
+          }
+        }
+      }
+      return jar.size > 0;
+    }
+    if (data && typeof data === "object") {
+      for (const [name, value] of Object.entries(data as Record<string, unknown>)) {
+        if (typeof value === "string" || typeof value === "number") {
+          jar.set(name, String(value));
+        }
+      }
+      return jar.size > 0;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
 function parseCookie(raw: string): CookieJar {
   const jar: CookieJar = new Map();
-  for (const part of raw.split(/;\s*/)) {
-    const index = part.indexOf("=");
-    if (index > 0) {
-      jar.set(part.slice(0, index).trim(), part.slice(index + 1).trim());
-    }
+  if (parseCookieJson(jar, raw)) {
+    return jar;
+  }
+  // Support both ";"-separated and newline-separated (one cookie per line) formats.
+  const text = raw.replace(/^["']|["']$/g, "").replace(/\r/g, "");
+  const normalized = text.includes(";") ? text : text.replace(/\n+/g, ";");
+  const parts = normalized.includes(";") ? normalized.split(/;\s*|\n+/) : normalized.split(/\n+/);
+  for (const part of parts) {
+    parseCookiePairInto(jar, part);
   }
   return jar;
 }
