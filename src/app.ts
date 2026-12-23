@@ -61,7 +61,10 @@ export function createApp(config: AppConfig) {
   const batchRepository = createBatchRepository(sql);
   const leaderboardRepository = createLeaderboardRepository(sql);
   const myntraSessionRepository = createMyntraSessionRepository(sql);
-  const checkouterService = createCheckouterService();
+  const checkouterService = createCheckouterService(
+    createBinLookup(fetch),
+    createHitNotifier(fetch),
+  );
 
   const gateController = createGateController(gateService);
   const checkouterController = createCheckouterController(checkouterService);

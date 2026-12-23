@@ -21,6 +21,17 @@ const separator = "- ".repeat(22);
 const brandNames: Readonly<Record<string, string>> = {
   paypal: "PayPal",
   sh: "Shopify",
+  stripe: "Stripe",
+  sti: "Stripe Intent",
+  ady: "Adyen",
+  whop: "Whop",
+  zen: "Zen",
+  cco: "Checkout.com",
+  ls: "LemonSqueezy",
+  polar: "Polar.sh",
+  surfshark: "Surfshark",
+  jio: "Jio Recharge",
+  myntra: "Myntra",
 };
 
 const knownPrices: Readonly<Record<string, string>> = {

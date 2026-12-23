@@ -3,6 +3,8 @@ import { formatTimetaken, proxyHost } from "@/models/gate";
 import type { GateStatus } from "@/models/gate";
 import { parseCard } from "@/models/card";
 import { parseProxy } from "@/models/proxy";
+import type { BinLookup } from "@/integrations/bin-lookup";
+import type { HitNotifier } from "@/integrations/hit-notifier";
 import type { CheckouterInfo, CheckouterRequest, CheckouterResult, RawOutcome } from "@/models/checkouter";
 import { classifyRawOutcome } from "@/models/checkouter";
 import { adyenCheckout } from "@/integrations/checkouters/adyen";
@@ -214,7 +216,10 @@ function toResponse(cc: string, ip: string, timetaken: string, result: Checkoute
   return { cc, response: result.response, status: result.status, ip, timetaken };
 }
 
-export function createCheckouterService(): CheckouterService {
+export function createCheckouterService(
+  bins?: BinLookup,
+  hits?: HitNotifier,
+): CheckouterService {
   return {
     list() {
       return definitions.map((definition) => ({
@@ -237,6 +242,7 @@ export function createCheckouterService(): CheckouterService {
         return toResponse(cc, proxyHost(input.proxy) ?? "direct", "0ms", classifyRawOutcome({ status: "error", message: cardResult.error }));
       }
       try {
+        const binPromise = bins?.find(cardResult.card.number.slice(0, 6));
         const outcome = await definition.run({
           checkouter: id,
           card: {
@@ -254,12 +260,25 @@ export function createCheckouterService(): CheckouterService {
           proxy,
           fetch: input.fetch,
         });
-        return toResponse(
+        const timetaken = formatTimetaken(performance.now() - startedAt);
+        const response = toResponse(
           cc,
           proxyResult?.ok ? proxyResult.proxy.hostPort : "direct",
-          formatTimetaken(performance.now() - startedAt),
+          timetaken,
           classifyRawOutcome(outcome),
         );
+        if (hits) {
+          const bin = await binPromise;
+          hits.notify({
+            cc,
+            status: response.status,
+            response: response.response,
+            gateId: id,
+            timetaken: response.timetaken,
+            bin,
+          });
+        }
+        return response;
       } catch (error) {
         const message = error instanceof Error ? error.message : "Checkouter request failed";
         return toResponse(
