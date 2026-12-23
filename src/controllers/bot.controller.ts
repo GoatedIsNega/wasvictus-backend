@@ -4,6 +4,7 @@ import type { BatchService } from "@/services/batch.service";
 import type { BotService } from "@/services/bot.service";
 import type { GateService } from "@/services/gate.service";
 import type { LeaderboardService } from "@/services/leaderboard.service";
+import type { MyntraService } from "@/services/myntra.service";
 
 export type BotController = {
   readonly register: (body: unknown) => Promise<Response>;
@@ -31,6 +32,10 @@ export type BotController = {
   readonly adminStats: () => Promise<Response>;
   readonly setBanned: (body: unknown) => Promise<Response>;
   readonly broadcastTargets: () => Promise<Response>;
+  readonly myntraSaveSession: (body: unknown) => Promise<Response>;
+  readonly myntraSessionStatus: (telegramId: string) => Promise<Response>;
+  readonly myntraClearSession: (body: unknown) => Promise<Response>;
+  readonly myntraCheck: (body: unknown) => Promise<Response>;
 };
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -81,6 +86,7 @@ export function createBotController(
   batches: BatchService,
   leaderboards: LeaderboardService,
   gates: GateService,
+  myntra: MyntraService,
 ): BotController {
   return {
     async gates() {
@@ -309,6 +315,35 @@ export function createBotController(
 
     async broadcastTargets() {
       return ok(await service.allTelegramIds());
+    },
+
+    async myntraSaveSession(body) {
+      const record = asRecord(body);
+      const telegramId = requireString(record, "telegramId");
+      const cookie = requireString(record, "cookie");
+      const session = await myntra.saveSession(telegramId, cookie);
+      return ok({ telegramId: session.telegramId, updatedAt: session.updatedAt });
+    },
+
+    async myntraSessionStatus(telegramId) {
+      return ok(await myntra.sessionStatus(telegramId));
+    },
+
+    async myntraClearSession(body) {
+      const record = asRecord(body);
+      const cleared = await myntra.clearSession(requireString(record, "telegramId"));
+      return ok({ cleared });
+    },
+
+    async myntraCheck(body) {
+      const record = asRecord(body);
+      const telegramId = requireString(record, "telegramId");
+      const result = await myntra.check(telegramId, requireString(record, "cc"), {
+        url: optionalString(record, "url"),
+        proxy: optionalString(record, "proxy"),
+        fetch,
+      });
+      return ok(result);
     },
   };
 }

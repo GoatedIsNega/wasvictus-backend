@@ -22,6 +22,7 @@ export type CheckouterRequest = {
   readonly secret?: string;
   readonly pno?: string;
   readonly amount?: string;
+  readonly cookie?: string;
   readonly proxy?: string;
   readonly fetch: typeof fetch;
 };
@@ -29,7 +30,7 @@ export type CheckouterRequest = {
 export type CheckouterInfo = {
   readonly id: string;
   readonly name: string;
-  readonly input: "url" | "key" | "jio" | "none";
+  readonly input: "url" | "key" | "jio" | "myntra" | "none";
 };
 
 export type RawOutcome = {

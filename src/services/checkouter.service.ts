@@ -9,6 +9,7 @@ import { adyenCheckout } from "@/integrations/checkouters/adyen";
 import { checkoutComCheckout } from "@/integrations/checkouters/checkoutcom";
 import { jioCheckout } from "@/integrations/checkouters/jio";
 import { lemonSqueezyCheckout } from "@/integrations/checkouters/lemonsqueezy";
+import { myntraCheckout } from "@/integrations/checkouters/myntra";
 import { polarCheckout } from "@/integrations/checkouters/polar";
 import { resolveStripeCheckout, payCheckout, confirmIntent } from "@/integrations/checkouters/stripe";
 import { surfsharkCheckout } from "@/integrations/checkouters/surfshark";
@@ -33,6 +34,7 @@ export type CheckouterService = {
       readonly secret?: string;
       readonly pno?: string;
       readonly amount?: string;
+      readonly cookie?: string;
       readonly proxy?: string;
       readonly fetch: typeof fetch;
     },
@@ -190,6 +192,20 @@ const definitions: readonly Definition[] = [
       });
     },
   },
+  {
+    id: "myntra",
+    name: "Myntra",
+    input: "myntra",
+    async run({ card, url, cookie, proxy, fetch }) {
+      return myntraCheckout({
+        card: { number: card.number, cvv: card.cvv, month: card.month, year: card.year },
+        productUrl: url,
+        cookie: cookie ?? "",
+        proxyUrl: proxy,
+        fetch,
+      });
+    },
+  },
 ];
 
 const byId = new Map(definitions.map((definition) => [definition.id, definition]));
@@ -234,6 +250,7 @@ export function createCheckouterService(): CheckouterService {
           secret: input.secret,
           pno: input.pno,
           amount: input.amount,
+          cookie: input.cookie,
           proxy,
           fetch: input.fetch,
         });

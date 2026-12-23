@@ -16,6 +16,7 @@ import { createProxyChecker } from "@/integrations/proxy-check";
 import { createHitNotifier } from "@/integrations/hit-notifier";
 import { createFallbackProxyPool } from "@/integrations/fallback-proxy";
 import { createLeaderboardRepository } from "@/repositories/leaderboard.repository";
+import { createMyntraSessionRepository } from "@/repositories/myntra-session.repository";
 import { createSubscriptionRepository } from "@/repositories/subscription.repository";
 import { createUserRepository } from "@/repositories/user.repository";
 import { createHealthRoutes } from "@/routes/health.routes";
@@ -25,6 +26,7 @@ import { createBotService } from "@/services/bot.service";
 import { createCheckouterService } from "@/services/checkouter.service";
 import { createGateService } from "@/services/gate.service";
 import { createLeaderboardService } from "@/services/leaderboard.service";
+import { createMyntraService } from "@/services/myntra.service";
 
 export function createApp(config: AppConfig) {
   const logger = createLogger(config.logLevel);
@@ -57,9 +59,11 @@ export function createApp(config: AppConfig) {
   const accountRepository = createAccountRepository(sql);
   const batchRepository = createBatchRepository(sql);
   const leaderboardRepository = createLeaderboardRepository(sql);
+  const myntraSessionRepository = createMyntraSessionRepository(sql);
+  const checkouterService = createCheckouterService();
 
   const gateController = createGateController(gateService);
-  const checkouterController = createCheckouterController(createCheckouterService());
+  const checkouterController = createCheckouterController(checkouterService);
   const botController = createBotController(
     createBotService(userRepository, accountRepository, createProxyChecker()),
     createBatchService(
@@ -72,6 +76,7 @@ export function createApp(config: AppConfig) {
     ),
     createLeaderboardService(leaderboardRepository),
     gateService,
+    createMyntraService(myntraSessionRepository, checkouterService),
   );
 
   return new Elysia()

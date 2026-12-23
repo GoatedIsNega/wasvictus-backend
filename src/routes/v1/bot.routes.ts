@@ -117,5 +117,22 @@ export function createBotRoutes(controller: BotController) {
     .post("/admin/ban", ({ body }) => controller.setBanned(body), {
       body: t.Object({ telegramId, banned: t.Boolean() }),
     })
-    .get("/admin/broadcast-targets", () => controller.broadcastTargets());
+    .get("/admin/broadcast-targets", () => controller.broadcastTargets())
+    .post("/myntra/session", ({ body }) => controller.myntraSaveSession(body), {
+      body: t.Object({ telegramId, cookie: t.String({ minLength: 1 }) }),
+    })
+    .get("/myntra/session", ({ query }) => controller.myntraSessionStatus(query.telegramId), {
+      query: t.Object({ telegramId }),
+    })
+    .delete("/myntra/session", ({ query }) => controller.myntraClearSession({ telegramId: query.telegramId }), {
+      query: t.Object({ telegramId }),
+    })
+    .post("/myntra/check", ({ body }) => controller.myntraCheck(body), {
+      body: t.Object({
+        telegramId,
+        cc: t.String({ minLength: 1 }),
+        url: t.String({ minLength: 1 }),
+        proxy: t.Optional(t.Nullable(t.String())),
+      }),
+    });
 }
