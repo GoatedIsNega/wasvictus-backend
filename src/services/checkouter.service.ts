@@ -7,6 +7,7 @@ import type { CheckouterInfo, CheckouterRequest, CheckouterResult, RawOutcome } 
 import { classifyRawOutcome } from "@/models/checkouter";
 import { adyenCheckout } from "@/integrations/checkouters/adyen";
 import { checkoutComCheckout } from "@/integrations/checkouters/checkoutcom";
+import { jioCheckout } from "@/integrations/checkouters/jio";
 import { lemonSqueezyCheckout } from "@/integrations/checkouters/lemonsqueezy";
 import { polarCheckout } from "@/integrations/checkouters/polar";
 import { resolveStripeCheckout, payCheckout, confirmIntent } from "@/integrations/checkouters/stripe";
@@ -170,6 +171,20 @@ const definitions: readonly Definition[] = [
     async run({ card, proxy, fetch }) {
       return surfsharkCheckout({
         card: { number: card.number, cvv: card.cvv, month: card.month, year: card.year },
+        proxyUrl: proxy,
+        fetch,
+      });
+    },
+  },
+  {
+    id: "jio",
+    name: "Jio Recharge",
+    input: "jio",
+    async run({ card, pno, amount, proxy, fetch }) {
+      return jioCheckout({
+        card: { number: card.number, cvv: card.cvv, month: card.month, year: card.year },
+        pno,
+        amount,
         proxyUrl: proxy,
         fetch,
       });
