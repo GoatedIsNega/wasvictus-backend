@@ -1,6 +1,14 @@
 import { AppError } from "@/core/errors";
-import { SwiggyClient } from "@/integrations/checkouters/swiggy";
+import { SwiggyClient, trimSwiggyCookie, verifySwiggyCookie } from "@/integrations/checkouters/swiggy";
 import type { SwiggySessionRepository } from "@/repositories/swiggy-session.repository";
+
+export type SwiggySaveResult = {
+  readonly saved: boolean;
+  readonly message: string;
+  readonly restaurantReady: boolean;
+  readonly keys: readonly string[];
+  readonly updatedAt: string;
+};
 
 export type SwiggyOtpStartResult = {
   readonly ok: boolean;
@@ -15,6 +23,11 @@ export type SwiggyOtpVerifyResult = {
 };
 
 export type SwiggyService = {
+  readonly saveSession: (
+    telegramId: string,
+    cookie: string,
+    proxy?: string,
+  ) => Promise<SwiggySaveResult>;
   readonly requestOtp: (
     telegramId: string,
     mobile: string,
@@ -75,6 +88,56 @@ export function createSwiggyService(sessions: SwiggySessionRepository): SwiggySe
   };
 
   return {
+    async saveSession(telegramId, cookie, proxy) {
+      void proxy;
+      const raw = cookie.trim();
+      if (!raw) {
+        throw new AppError("BAD_REQUEST", "Cookie is required");
+      }
+      const trimmed = trimSwiggyCookie(raw);
+      if (!trimmed.cookie) {
+        throw new AppError(
+          "BAD_REQUEST",
+          "No usable Swiggy cookies found. Paste the full browser Cookie header.",
+        );
+      }
+      const hasAuth = trimmed.keys.includes("_is_logged_in") &&
+        (trimmed.keys.includes("tid") || trimmed.keys.includes("token") || trimmed.keys.includes("_cid"));
+      if (!hasAuth) {
+        return {
+          saved: false,
+          message:
+            "Cookie is missing Swiggy login cookies (_is_logged_in + tid/token). Copy the full Cookie header while logged in to swiggy.com.",
+          restaurantReady: false,
+          keys: trimmed.keys,
+          updatedAt: "",
+        };
+      }
+      const verification = await verifySwiggyCookie(trimmed.cookie);
+      if (!verification.ok) {
+        return {
+          saved: false,
+          message: verification.message,
+          restaurantReady: false,
+          keys: trimmed.keys,
+          updatedAt: "",
+        };
+      }
+      const stored = await sessions.save({
+        telegramId,
+        cookie: trimmed.cookie,
+        mobile: "",
+        csrf: "",
+        deviceId: "",
+      });
+      return {
+        saved: true,
+        message: verification.message,
+        restaurantReady: verification.restaurantReady,
+        keys: trimmed.keys,
+        updatedAt: stored.updatedAt,
+      };
+    },
     async requestOtp(telegramId, mobileInput, proxy) {
       const mobile = normalizeMobile(mobileInput);
       const client = new SwiggyClient(extractProxyUrl(proxy));

@@ -6,6 +6,7 @@ import type { GateService } from "@/services/gate.service";
 import type { LeaderboardService } from "@/services/leaderboard.service";
 import type { MyntraService } from "@/services/myntra.service";
 import type { SwiggyService } from "@/services/swiggy.service";
+import type { FlipkartService } from "@/services/flipkart.service";
 
 export type BotController = {
   readonly register: (body: unknown) => Promise<Response>;
@@ -37,10 +38,17 @@ export type BotController = {
   readonly myntraSessionStatus: (telegramId: string) => Promise<Response>;
   readonly myntraClearSession: (body: unknown) => Promise<Response>;
   readonly myntraCheck: (body: unknown) => Promise<Response>;
+  readonly swiggySaveSession: (body: unknown) => Promise<Response>;
   readonly swiggyRequestOtp: (body: unknown) => Promise<Response>;
   readonly swiggyVerifyOtp: (body: unknown) => Promise<Response>;
   readonly swiggySessionStatus: (telegramId: string) => Promise<Response>;
   readonly swiggyClearSession: (body: unknown) => Promise<Response>;
+  readonly flipkartSaveSession: (body: unknown) => Promise<Response>;
+  readonly flipkartRequestOtp: (body: unknown) => Promise<Response>;
+  readonly flipkartVerifyOtp: (body: unknown) => Promise<Response>;
+  readonly flipkartSessionStatus: (telegramId: string) => Promise<Response>;
+  readonly flipkartClearSession: (body: unknown) => Promise<Response>;
+  readonly flipkartCheck: (body: unknown) => Promise<Response>;
 };
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -93,6 +101,7 @@ export function createBotController(
   gates: GateService,
   myntra: MyntraService,
   swiggy: SwiggyService,
+  flipkart: FlipkartService,
 ): BotController {
   return {
     async gates() {
@@ -352,6 +361,14 @@ export function createBotController(
       return ok(result);
     },
 
+    async swiggySaveSession(body) {
+      const record = asRecord(body);
+      const telegramId = requireString(record, "telegramId");
+      const cookie = requireString(record, "cookie");
+      const result = await swiggy.saveSession(telegramId, cookie, optionalString(record, "proxy"));
+      return ok(result);
+    },
+
     async swiggyRequestOtp(body) {
       const record = asRecord(body);
       const result = await swiggy.requestOtp(
@@ -380,6 +397,53 @@ export function createBotController(
       const record = asRecord(body);
       const cleared = await swiggy.clearSession(requireString(record, "telegramId"));
       return ok({ cleared });
+    },
+
+    async flipkartSaveSession(body) {
+      const record = asRecord(body);
+      const telegramId = requireString(record, "telegramId");
+      const cookie = requireString(record, "cookie");
+      const result = await flipkart.saveSession(telegramId, cookie);
+      return ok(result);
+    },
+
+    async flipkartRequestOtp(body) {
+      const record = asRecord(body);
+      const result = await flipkart.requestOtp(
+        requireString(record, "telegramId"),
+        requireString(record, "mobile"),
+      );
+      return ok(result);
+    },
+
+    async flipkartVerifyOtp(body) {
+      const record = asRecord(body);
+      const result = await flipkart.verifyOtp(
+        requireString(record, "telegramId"),
+        requireString(record, "otp"),
+      );
+      return ok(result);
+    },
+
+    async flipkartSessionStatus(telegramId) {
+      return ok(await flipkart.sessionStatus(telegramId));
+    },
+
+    async flipkartClearSession(body) {
+      const record = asRecord(body);
+      const cleared = await flipkart.clearSession(requireString(record, "telegramId"));
+      return ok({ cleared });
+    },
+
+    async flipkartCheck(body) {
+      const record = asRecord(body);
+      const telegramId = requireString(record, "telegramId");
+      const result = await flipkart.check(telegramId, requireString(record, "cc"), {
+        url: optionalString(record, "url"),
+        proxy: optionalString(record, "proxy"),
+        fetch,
+      });
+      return ok(result);
     },
   };
 }

@@ -30,7 +30,7 @@ export type CheckouterRequest = {
 export type CheckouterInfo = {
   readonly id: string;
   readonly name: string;
-  readonly input: "url" | "key" | "jio" | "myntra" | "none";
+  readonly input: "url" | "key" | "jio" | "myntra" | "flipkart" | "none";
 };
 
 export type RawOutcome = {

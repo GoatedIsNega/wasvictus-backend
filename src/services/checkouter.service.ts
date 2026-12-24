@@ -9,6 +9,7 @@ import type { CheckouterInfo, CheckouterRequest, CheckouterResult, RawOutcome } 
 import { classifyRawOutcome } from "@/models/checkouter";
 import { adyenCheckout } from "@/integrations/checkouters/adyen";
 import { checkoutComCheckout } from "@/integrations/checkouters/checkoutcom";
+import { flipkartCheckout } from "@/integrations/checkouters/flipkart";
 import { jioCheckout } from "@/integrations/checkouters/jio";
 import { lemonSqueezyCheckout } from "@/integrations/checkouters/lemonsqueezy";
 import { myntraCheckout } from "@/integrations/checkouters/myntra";
@@ -200,6 +201,20 @@ const definitions: readonly Definition[] = [
     input: "myntra",
     async run({ card, url, cookie, proxy, fetch }) {
       return myntraCheckout({
+        card: { number: card.number, cvv: card.cvv, month: card.month, year: card.year },
+        productUrl: url,
+        cookie: cookie ?? "",
+        proxyUrl: proxy,
+        fetch,
+      });
+    },
+  },
+  {
+    id: "flipkart",
+    name: "Flipkart",
+    input: "flipkart",
+    async run({ card, url, cookie, proxy, fetch }) {
+      return flipkartCheckout({
         card: { number: card.number, cvv: card.cvv, month: card.month, year: card.year },
         productUrl: url,
         cookie: cookie ?? "",

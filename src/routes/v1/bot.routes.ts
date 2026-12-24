@@ -139,6 +139,13 @@ export function createBotRoutes(controller: BotController) {
         proxy: t.Optional(t.Nullable(t.String())),
       }),
     })
+    .post("/swiggy/session", ({ body }) => controller.swiggySaveSession(body), {
+      body: t.Object({
+        telegramId,
+        cookie: t.String({ minLength: 1 }),
+        proxy: t.Optional(t.Nullable(t.String())),
+      }),
+    })
     .post("/swiggy/login", ({ body }) => controller.swiggyRequestOtp(body), {
       body: t.Object({
         telegramId,
@@ -160,5 +167,30 @@ export function createBotRoutes(controller: BotController) {
       controller.swiggyClearSession({ telegramId: query.telegramId }),
     {
       query: t.Object({ telegramId }),
+    })
+    .post("/flipkart/session", ({ body }) => controller.flipkartSaveSession(body), {
+      body: t.Object({ telegramId, cookie: t.String({ minLength: 1 }) }),
+    })
+    .post("/flipkart/login", ({ body }) => controller.flipkartRequestOtp(body), {
+      body: t.Object({ telegramId, mobile: t.String({ minLength: 1 }) }),
+    })
+    .post("/flipkart/otp", ({ body }) => controller.flipkartVerifyOtp(body), {
+      body: t.Object({ telegramId, otp: t.String({ minLength: 1 }) }),
+    })
+    .get("/flipkart/session", ({ query }) => controller.flipkartSessionStatus(query.telegramId), {
+      query: t.Object({ telegramId }),
+    })
+    .delete("/flipkart/session", ({ query }) =>
+      controller.flipkartClearSession({ telegramId: query.telegramId }),
+    {
+      query: t.Object({ telegramId }),
+    })
+    .post("/flipkart/check", ({ body }) => controller.flipkartCheck(body), {
+      body: t.Object({
+        telegramId,
+        cc: t.String({ minLength: 1 }),
+        url: t.String({ minLength: 1 }),
+        proxy: t.Optional(t.Nullable(t.String())),
+      }),
     });
 }

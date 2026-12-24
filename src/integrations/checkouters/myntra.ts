@@ -1,4 +1,5 @@
 import { proxiedFetch, userAgent } from "@/integrations/checkouters/common";
+import { parseCookies, type CookieJar } from "@/integrations/checkouters/cookies";
 import type { RawOutcome } from "@/models/checkouter";
 
 const MYNTRA_ORIGIN = "https://www.myntra.com";
@@ -15,102 +16,10 @@ function asRecord(value: unknown): JsonRecord {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as JsonRecord) : {};
 }
 
-type CookieJar = Map<string, string>;
-
-function parseCookiePairInto(jar: CookieJar, part: string): void {
-  let segment = part.trim();
-  if (!segment) return;
-  if (segment.toLowerCase().startsWith("cookie:")) {
-    segment = segment.slice(segment.indexOf(":") + 1).trim();
-  }
-  // "name<TAB>value" (tab-separated cookie-editor export)
-  if (segment.includes("\t") && !segment.includes("=")) {
-    const [name, ...rest] = segment.split("\t");
-    const value = rest.join("\t").trim();
-    if (name?.trim() && value) jar.set(name.trim(), value);
-    return;
-  }
-  const index = segment.indexOf("=");
-  if (index <= 0) return;
-  const name = segment.slice(0, index).trim();
-  const value = segment.slice(index + 1).trim();
-  if (name && !name.includes(" ") && !name.includes("\t")) {
-    jar.set(name, value);
-  }
-}
-
-function parseCookieJson(jar: CookieJar, raw: string): boolean {
-  const trimmed = raw.trim();
-  if (!trimmed.startsWith("[") && !trimmed.startsWith("{")) return false;
-  try {
-    const data = JSON.parse(trimmed) as unknown;
-    if (Array.isArray(data)) {
-      for (const entry of data) {
-        if (entry && typeof entry === "object") {
-          const record = entry as Record<string, unknown>;
-          const name = record.name ?? record.key;
-          const value = record.value;
-          if (typeof name === "string" && name && (typeof value === "string" || typeof value === "number")) {
-            jar.set(name, String(value));
-          }
-        }
-      }
-      return jar.size > 0;
-    }
-    if (data && typeof data === "object") {
-      for (const [name, value] of Object.entries(data as Record<string, unknown>)) {
-        if (typeof value === "string" || typeof value === "number") {
-          jar.set(name, String(value));
-        }
-      }
-      return jar.size > 0;
-    }
-  } catch {
-    // fall through to the tolerant scan below (handles Telegram-truncated JSON)
-  }
-  // Tolerant scan: pull "name": "..." / "value": "..." pairs even from invalid/truncated JSON.
-  const nameValuePattern =
-    /"name"\s*:\s*"((?:[^"\\]|\\.)*)"[\s\S]*?"value"\s*:\s*"((?:[^"\\]|\\.)*)"/g;
-  let matched = false;
-  for (const match of trimmed.matchAll(nameValuePattern)) {
-    const name = JSON.parse(`"${match[1]}"`) as string;
-    const value = JSON.parse(`"${match[2]}"`) as string;
-    if (name) {
-      jar.set(name, value);
-      matched = true;
-    }
-  }
-  if (matched) return true;
-  // Object form truncated: {"at":"...", "user_uuid":"..."
-  const keyValuePattern = /"([A-Za-z0-9_.\-]+)"\s*:\s*"((?:[^"\\]|\\.)*)"/g;
-  for (const match of trimmed.matchAll(keyValuePattern)) {
-    const name = match[1] ?? "";
-    if (name === "name" || name === "value" || !name) continue;
-    try {
-      const value = JSON.parse(`"${match[2]}"`) as string;
-      jar.set(name, value);
-      matched = true;
-    } catch {
-      void 0;
-    }
-  }
-  return matched;
-}
-
 function parseCookie(raw: string): CookieJar {
-  const jar: CookieJar = new Map();
-  if (parseCookieJson(jar, raw)) {
-    return jar;
-  }
-  // Support both ";"-separated and newline-separated (one cookie per line) formats.
-  const text = raw.replace(/^["']|["']$/g, "").replace(/\r/g, "");
-  const normalized = text.includes(";") ? text : text.replace(/\n+/g, ";");
-  const parts = normalized.includes(";") ? normalized.split(/;\s*|\n+/) : normalized.split(/\n+/);
-  for (const part of parts) {
-    parseCookiePairInto(jar, part);
-  }
-  return jar;
+  return parseCookies(raw);
 }
+
 
 // Cookies the Myntra checkouter actually needs. Anything else the browser sends is dropped.
 const REQUIRED_COOKIES: readonly string[] = [

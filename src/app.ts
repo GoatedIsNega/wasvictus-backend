@@ -16,6 +16,7 @@ import { createProxyChecker } from "@/integrations/proxy-check";
 import { createHitNotifier } from "@/integrations/hit-notifier";
 import { createFallbackProxyPool } from "@/integrations/fallback-proxy";
 import { createLeaderboardRepository } from "@/repositories/leaderboard.repository";
+import { createFlipkartSessionRepository } from "@/repositories/flipkart-session.repository";
 import { createMyntraSessionRepository } from "@/repositories/myntra-session.repository";
 import { createSwiggySessionRepository } from "@/repositories/swiggy-session.repository";
 import { createSubscriptionRepository } from "@/repositories/subscription.repository";
@@ -27,6 +28,7 @@ import { createBotService } from "@/services/bot.service";
 import { createCheckouterService } from "@/services/checkouter.service";
 import { createGateService } from "@/services/gate.service";
 import { createLeaderboardService } from "@/services/leaderboard.service";
+import { createFlipkartService } from "@/services/flipkart.service";
 import { createMyntraService } from "@/services/myntra.service";
 import { createSwiggyService } from "@/services/swiggy.service";
 
@@ -64,6 +66,7 @@ export function createApp(config: AppConfig) {
   const leaderboardRepository = createLeaderboardRepository(sql);
   const swiggySessionRepository = createSwiggySessionRepository(sql);
   const myntraSessionRepository = createMyntraSessionRepository(sql);
+  const flipkartSessionRepository = createFlipkartSessionRepository(sql);
   const checkouterService = createCheckouterService(
     createBinLookup(fetch),
     createHitNotifier(fetch),
@@ -85,6 +88,7 @@ export function createApp(config: AppConfig) {
     gateService,
     createMyntraService(myntraSessionRepository, checkouterService, fallbackPool),
     createSwiggyService(swiggySessionRepository),
+    createFlipkartService(flipkartSessionRepository, checkouterService),
   );
 
   return new Elysia()
