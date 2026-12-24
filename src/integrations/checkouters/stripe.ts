@@ -414,7 +414,7 @@ async function confirmSession(
   const paymentIntentId = String(pi.id ?? "");
   const nextAction = asRecord(pi.next_action ?? result.data.next_action);
 
-  if (piStatus === "succeeded") {
+  if (piStatus === "succeeded" || piStatus === "requires_capture") {
     await getSuccessRedirect(input, sessionId, pk, session);
     return { status: "succeeded", message: "Payment completed successfully." };
   }
@@ -423,6 +423,7 @@ async function confirmSession(
     const sdk = asRecord(nextAction.use_stripe_sdk);
     const threeDsSource = sdk.three_d_secure_2_source ?? sdk.source;
     const serverTransId = sdk.server_transaction_id;
+    const merchant = sdk.merchant;
     const clientSecret = pi.client_secret;
     if (typeof threeDsSource === "string" && typeof clientSecret === "string") {
       const settled = await run3ds2Fingerprint(
@@ -430,6 +431,7 @@ async function confirmSession(
         input.proxyUrl,
         threeDsSource,
         typeof serverTransId === "string" ? serverTransId : undefined,
+        typeof merchant === "string" ? merchant : undefined,
         pk,
         paymentIntentId,
         clientSecret,
@@ -460,6 +462,7 @@ async function run3ds2Fingerprint(
   proxyUrl: string | undefined,
   source: string,
   serverTransId: string | undefined,
+  merchant: string | undefined,
   pk: string,
   paymentIntentId: string,
   clientSecret: string,
@@ -473,10 +476,42 @@ async function run3ds2Fingerprint(
       JSON.stringify({
         fingerprintOutcome: "captured",
         fingerprintCompletedAt: now,
-        fingerprintTimeout: 10,
+        fingerprintTimeout: 7,
         fingerprintStartedAt: now - 4000,
       }),
     ).toString("base64");
+    if (merchant && fingerprintData) {
+      await proxiedFetch(
+        fetchImpl,
+        proxyUrl,
+        `https://hooks.stripe.com/3d_secure_2/fingerprint/${merchant}/${source}`,
+        {
+          method: "POST",
+          headers: {
+            Accept:
+              "text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
+            "Accept-Language": "en-US,en;q=0.9",
+            "Cache-Control": "no-cache",
+            Pragma: "no-cache",
+            "Content-Type": "application/x-www-form-urlencoded",
+            Origin: "https://methodurl.vcas.visa.com",
+            Referer: "https://methodurl.vcas.visa.com/",
+            Priority: "u=0, i",
+            "sec-ch-ua": '"Google Chrome";v="159", "Not/A)Brand";v="8", "Chromium";v="159"',
+            "sec-ch-ua-mobile": "?0",
+            "sec-ch-ua-platform": '"Windows"',
+            "sec-fetch-dest": "iframe",
+            "sec-fetch-mode": "navigate",
+            "sec-fetch-site": "cross-site",
+            "sec-fetch-storage-access": "active",
+            "Upgrade-Insecure-Requests": "1",
+            "User-Agent": userAgent,
+          },
+          body: new URLSearchParams({ threeDSMethodData: fingerprintData }).toString(),
+          signal: AbortSignal.timeout(15000),
+        },
+      ).catch(() => undefined);
+    }
     const browser = {
       fingerprintAttempted: true,
       fingerprintData,
@@ -489,8 +524,7 @@ async function run3ds2Fingerprint(
       browserScreenHeight: "864",
       browserScreenWidth: "1536",
       browserTZ: "-330",
-      browserUserAgent:
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36",
+      browserUserAgent: userAgent,
     };
     const body = new URLSearchParams({
       source,
@@ -503,24 +537,20 @@ async function run3ds2Fingerprint(
       frontend_execution: frontendExecution,
       key: pk,
     });
-    await proxiedFetch(fetchImpl, proxyUrl, `${threeDsWorkerUrl}?key=`, {
+    await proxiedFetch(fetchImpl, proxyUrl, threeDsWorkerUrl, {
       method: "POST",
       headers: {
+        ...baseHeaders(),
         Accept: "application/json",
-        "Accept-Language": "en-US,en;q=0.9",
         "Cache-Control": "no-cache",
         Pragma: "no-cache",
         "Content-Type": "application/x-www-form-urlencoded",
         Origin: "https://js.stripe.com",
         Referer: "https://js.stripe.com/",
         Priority: "u=1, i",
-        "sec-ch-ua": '"Chromium";v="152", "Not?A_Brand";v="24", "Google Chrome";v="152"',
-        "sec-ch-ua-mobile": "?0",
-        "sec-ch-ua-platform": '"Windows"',
         "sec-fetch-dest": "empty",
         "sec-fetch-mode": "cors",
         "sec-fetch-site": "cross-site",
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36",
       },
       body: body.toString(),
       signal: AbortSignal.timeout(30000),
@@ -533,7 +563,7 @@ async function run3ds2Fingerprint(
     );
     const pi = asRecord(await piResponse.json().catch(() => ({})));
     const piStatus = String(pi.status ?? "unknown");
-    if (piStatus === "succeeded") {
+    if (piStatus === "succeeded" || piStatus === "requires_capture") {
       return { status: "succeeded", message: "Payment completed successfully after 3D Secure authentication." };
     }
     if (piStatus === "processing") {
@@ -658,12 +688,14 @@ export async function confirmIntent(
     const sdk = asRecord(nextAction.use_stripe_sdk);
     const threeDsSource = sdk.three_d_secure_2_source ?? sdk.source;
     const serverTransId = sdk.server_transaction_id;
+    const merchant = sdk.merchant;
     if (typeof threeDsSource === "string") {
       const settled = await run3ds2Fingerprint(
         input.fetch,
         input.proxyUrl,
         threeDsSource,
         typeof serverTransId === "string" ? serverTransId : undefined,
+        typeof merchant === "string" ? merchant : undefined,
         pk,
         intentId,
         clientSecret,
