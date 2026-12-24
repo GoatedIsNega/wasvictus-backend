@@ -8,7 +8,7 @@ const updatingUrl = "https://secure2.segpay.com/api/PayPageUpdating";
 const saleUrl = "https://secure2.segpay.com/api/sale";
 const userAgent =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36";
-const timeoutMs = 25_000;
+const timeoutMs = 60_000;
 const billingEmail = "darkcheck@indigobook.com";
 const billingZip = "10090";
 const billingCountry = "IN";

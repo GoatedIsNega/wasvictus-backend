@@ -227,6 +227,19 @@ const definitions: readonly Definition[] = [
 
 const byId = new Map(definitions.map((definition) => [definition.id, definition]));
 
+const checkouterTimeoutMs = 60_000;
+const adyenCheckouterTimeoutMs = 30_000;
+
+function withTimeout<T>(promise: Promise<T>, milliseconds: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("REQUEST TIMEOUT")), milliseconds);
+  });
+  return Promise.race([promise, timeout]).finally(() => {
+    if (timer !== undefined) clearTimeout(timer);
+  });
+}
+
 function toResponse(cc: string, ip: string, timetaken: string, result: CheckouterResult): CheckouterResponse {
   return { cc, response: result.response, status: result.status, ip, timetaken };
 }
@@ -258,23 +271,28 @@ export function createCheckouterService(
       }
       try {
         const binPromise = bins?.find(cardResult.card.number.slice(0, 6));
-        const outcome = await definition.run({
-          checkouter: id,
-          card: {
-            number: cardResult.card.number,
-            cvv: cardResult.card.cvv,
-            month: cardResult.card.month,
-            year: cardResult.card.year,
-          },
-          url: input.url,
-          key: input.key,
-          secret: input.secret,
-          pno: input.pno,
-          amount: input.amount,
-          cookie: input.cookie,
-          proxy,
-          fetch: input.fetch,
-        });
+        const timeoutMs =
+          id === "ady" || id === "adyen" ? adyenCheckouterTimeoutMs : checkouterTimeoutMs;
+        const outcome = await withTimeout(
+          definition.run({
+            checkouter: id,
+            card: {
+              number: cardResult.card.number,
+              cvv: cardResult.card.cvv,
+              month: cardResult.card.month,
+              year: cardResult.card.year,
+            },
+            url: input.url,
+            key: input.key,
+            secret: input.secret,
+            pno: input.pno,
+            amount: input.amount,
+            cookie: input.cookie,
+            proxy,
+            fetch: input.fetch,
+          }),
+          timeoutMs,
+        );
         const timetaken = formatTimetaken(performance.now() - startedAt);
         const response = toResponse(
           cc,

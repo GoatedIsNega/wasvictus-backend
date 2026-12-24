@@ -66,10 +66,22 @@ function sleep(milliseconds: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
 
-const fallbackBudgetMs = 40_000;
+const fallbackBudgetMs = 60_000;
+const gateTimeoutMs = 60_000;
+const adyenTimeoutMs = 30_000;
 
 function overBudget(startedAt: number): boolean {
   return performance.now() - startedAt > fallbackBudgetMs;
+}
+
+function withTimeout<T>(promise: Promise<T>, milliseconds: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("REQUEST TIMEOUT")), milliseconds);
+  });
+  return Promise.race([promise, timeout]).finally(() => {
+    if (timer !== undefined) clearTimeout(timer);
+  });
 }
 
 export function createGateService(
@@ -117,28 +129,44 @@ export function createGateService(
       const customProxy: ParsedProxy | undefined = proxyResult?.ok ? proxyResult.proxy : undefined;
 
       const binPromise = bins.find(cardResult.card.number.slice(0, 6));
+      const timeoutMs = gateName === "adyen" ? adyenTimeoutMs : gateTimeoutMs;
 
       const runGate = async (active: ParsedProxy | undefined): Promise<GateResult> => {
-        let outcome = await gate.check({
-          cc,
-          card: cardResult.card,
-          proxy: active?.url,
-          parsedProxy: active,
-          fetch,
-        });
+        let outcome: GateResult;
+        try {
+          outcome = await withTimeout(
+            gate.check({
+              cc,
+              card: cardResult.card,
+              proxy: active?.url,
+              parsedProxy: active,
+              fetch,
+            }),
+            timeoutMs,
+          );
+        } catch (error) {
+          return { status: "error", response: error instanceof Error ? error.message : "REQUEST TIMEOUT" };
+        }
         for (
           let attempt = 1;
           attempt < transientAttempts && outcome.status === "error" && isTransient(outcome.response);
           attempt += 1
         ) {
           await sleep(transientDelayMs * attempt);
-          outcome = await gate.check({
-            cc,
-            card: cardResult.card,
-            proxy: active?.url,
-            parsedProxy: active,
-            fetch,
-          });
+          try {
+            outcome = await withTimeout(
+              gate.check({
+                cc,
+                card: cardResult.card,
+                proxy: active?.url,
+                parsedProxy: active,
+                fetch,
+              }),
+              timeoutMs,
+            );
+          } catch (error) {
+            return { status: "error", response: error instanceof Error ? error.message : "REQUEST TIMEOUT" };
+          }
         }
         return outcome;
       };

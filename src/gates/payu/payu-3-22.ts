@@ -19,7 +19,7 @@ const aesKey = Buffer.from("yW8YubOEm5DhPlvy0MDOM0RljolbjisR", "utf8");
 const aesIv = Buffer.from("yW8YubOEm5DhPlvy", "utf8");
 const userAgent =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36";
-const timeoutMs = 25_000;
+const timeoutMs = 60_000;
 
 type SessionCandidate = {
   readonly venueCode: string;
