@@ -87,6 +87,17 @@ const declinedCodes: readonly CodeEntry[] = [
     label: "Risk Check Failed",
     phrases: ["risk check failed", "risk denied"],
   },
+  {
+    code: "security_check_failed",
+    label: "Risk Check Failed",
+    phrases: [
+      "security reasons",
+      "unable to proceed with this card",
+      "international transaction is not enabled",
+      "international transaction not enabled",
+      "international transactions are not allowed",
+    ],
+  },
 ];
 
 function normalize(value: string): string {
