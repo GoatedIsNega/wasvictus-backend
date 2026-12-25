@@ -66,12 +66,16 @@ function sleep(milliseconds: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
 
-const fallbackBudgetMs = 60_000;
+const fallbackBudgetMs = 45_000;
 const gateTimeoutMs = 60_000;
 const adyenTimeoutMs = 30_000;
 
 function overBudget(startedAt: number): boolean {
   return performance.now() - startedAt > fallbackBudgetMs;
+}
+
+function remainingBudget(startedAt: number): number {
+  return Math.max(0, fallbackBudgetMs - (performance.now() - startedAt));
 }
 
 function withTimeout<T>(promise: Promise<T>, milliseconds: number): Promise<T> {
@@ -132,29 +136,14 @@ export function createGateService(
       const timeoutMs = gateName === "adyen" ? adyenTimeoutMs : gateTimeoutMs;
 
       const runGate = async (active: ParsedProxy | undefined): Promise<GateResult> => {
-        let outcome: GateResult;
-        try {
-          outcome = await withTimeout(
-            gate.check({
-              cc,
-              card: cardResult.card,
-              proxy: active?.url,
-              parsedProxy: active,
-              fetch,
-            }),
-            timeoutMs,
-          );
-        } catch (error) {
-          return { status: "error", response: error instanceof Error ? error.message : "REQUEST TIMEOUT" };
-        }
-        for (
-          let attempt = 1;
-          attempt < transientAttempts && outcome.status === "error" && isTransient(outcome.response);
-          attempt += 1
-        ) {
-          await sleep(transientDelayMs * attempt);
+        const attemptBudget = () => Math.min(timeoutMs, remainingBudget(startedAt));
+        const runOnce = async (): Promise<GateResult> => {
+          const budget = attemptBudget();
+          if (budget <= 0) {
+            return { status: "error", response: "REQUEST TIMEOUT" };
+          }
           try {
-            outcome = await withTimeout(
+            return await withTimeout(
               gate.check({
                 cc,
                 card: cardResult.card,
@@ -162,11 +151,23 @@ export function createGateService(
                 parsedProxy: active,
                 fetch,
               }),
-              timeoutMs,
+              budget,
             );
           } catch (error) {
             return { status: "error", response: error instanceof Error ? error.message : "REQUEST TIMEOUT" };
           }
+        };
+        let outcome = await runOnce();
+        for (
+          let attempt = 1;
+          attempt < transientAttempts &&
+          outcome.status === "error" &&
+          isTransient(outcome.response) &&
+          remainingBudget(startedAt) > 5_000;
+          attempt += 1
+        ) {
+          await sleep(transientDelayMs * attempt);
+          outcome = await runOnce();
         }
         return outcome;
       };
