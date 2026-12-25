@@ -7,6 +7,8 @@ import type { LeaderboardService } from "@/services/leaderboard.service";
 import type { MyntraService } from "@/services/myntra.service";
 import type { SwiggyService } from "@/services/swiggy.service";
 import type { FlipkartService } from "@/services/flipkart.service";
+import type { DailyRecorder } from "@/integrations/daily-recorder";
+import type { GateStatus } from "@/models/gate";
 
 export type BotController = {
   readonly register: (body: unknown) => Promise<Response>;
@@ -94,6 +96,16 @@ function requireStringArray(record: Record<string, unknown>, key: string): strin
   return value as string[];
 }
 
+function statusOf(result: unknown): GateStatus {
+  if (typeof result === "object" && result !== null) {
+    const status = (result as Record<string, unknown>).status;
+    if (status === "charged" || status === "approved" || status === "declined" || status === "error") {
+      return status;
+    }
+  }
+  return "error";
+}
+
 export function createBotController(
   service: BotService,
   batches: BatchService,
@@ -102,6 +114,7 @@ export function createBotController(
   myntra: MyntraService,
   swiggy: SwiggyService,
   flipkart: FlipkartService,
+  recorder: DailyRecorder,
 ): BotController {
   return {
     async gates() {
@@ -133,13 +146,13 @@ export function createBotController(
       const telegramId = requireString(record, "telegramId");
       await service.profile(telegramId);
       const proxy = optionalString(record, "proxy") ?? (await service.activeProxy(telegramId));
-      return ok(
-        await gates.check(
-          requireString(record, "gateId"),
-          requireString(record, "card"),
-          proxy ?? undefined,
-        ),
+      const result = await gates.check(
+        requireString(record, "gateId"),
+        requireString(record, "card"),
+        proxy ?? undefined,
       );
+      recorder.record({ telegramId, status: result.status });
+      return ok(result);
     },
 
     async streamBatch(body) {
@@ -358,6 +371,7 @@ export function createBotController(
         proxy: optionalString(record, "proxy"),
         fetch,
       });
+      recorder.record({ telegramId, status: statusOf(result) });
       return ok(result);
     },
 
@@ -443,6 +457,7 @@ export function createBotController(
         proxy: optionalString(record, "proxy"),
         fetch,
       });
+      recorder.record({ telegramId, status: statusOf(result) });
       return ok(result);
     },
   };

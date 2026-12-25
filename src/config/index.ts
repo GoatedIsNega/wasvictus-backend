@@ -7,9 +7,10 @@ const envSchema = z.object({
   LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
   DISABLED_GATES: z.string().default("paypal-7-99"),
   DATABASE_URL: z.string().min(1),
-  DATABASE_POOL_MAX: z.coerce.number().int().positive().default(10),
+  DATABASE_POOL_MAX: z.coerce.number().int().positive().default(25),
   BOT_API_KEY: z.string().min(1),
-  BATCH_CONCURRENCY: z.coerce.number().int().positive().default(5),
+  BATCH_CONCURRENCY: z.coerce.number().int().positive().default(16),
+  WEB_WORKERS: z.coerce.number().int().positive().default(1),
   FDM_KEY: z.string().optional(),
   TEMP_MAIL_DOMAIN: z.string().default("inboxlumo.com"),
 });

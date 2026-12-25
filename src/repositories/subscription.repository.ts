@@ -62,10 +62,28 @@ export function createSubscriptionRepository(sql: Database): SubscriptionReposit
             total_dies = total_dies + ${dies},
             live_hits = live_hits + ${hits},
             dead_hits = dead_hits + ${dies},
-            daily_checks = daily_checks + ${checks},
-            daily_hits = daily_hits + ${hits},
-            weekly_checks = weekly_checks + ${checks},
-            weekly_hits = weekly_hits + ${hits},
+            daily_checks = case
+              when daily_reset_at is null or daily_reset_at < date_trunc('day', now()::timestamp)
+              then ${checks}
+              else daily_checks + ${checks}
+            end,
+            daily_hits = case
+              when daily_reset_at is null or daily_reset_at < date_trunc('day', now()::timestamp)
+              then ${hits}
+              else daily_hits + ${hits}
+            end,
+            daily_reset_at = now()::timestamp,
+            weekly_checks = case
+              when weekly_reset_at is null or weekly_reset_at < date_trunc('week', now()::timestamp)
+              then ${checks}
+              else weekly_checks + ${checks}
+            end,
+            weekly_hits = case
+              when weekly_reset_at is null or weekly_reset_at < date_trunc('week', now()::timestamp)
+              then ${hits}
+              else weekly_hits + ${hits}
+            end,
+            weekly_reset_at = now()::timestamp,
             last_check_at = now()
           where user_id = ${userId}
         `;

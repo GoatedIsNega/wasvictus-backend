@@ -30,6 +30,7 @@ export type UserRepository = {
   readonly expirePlan: (userId: number) => Promise<void>;
   readonly setBanned: (telegramId: string, banned: boolean) => Promise<boolean>;
   readonly allTelegramIds: () => Promise<string[]>;
+  readonly idsByTelegramId: (telegramIds: readonly string[]) => Promise<Map<string, number>>;
   readonly totals: () => Promise<{ totalHits: number; totalChecks: number }>;
   readonly expireDue: () => Promise<number>;
   readonly normalizeLegacyPlans: () => Promise<number>;
@@ -233,6 +234,21 @@ export function createUserRepository(sql: Database): UserRepository {
         select telegram_id from users where is_active = 1
       `;
       return rows.map((row) => row.telegram_id);
+    },
+
+    async idsByTelegramId(telegramIds) {
+      const map = new Map<string, number>();
+      if (telegramIds.length === 0) {
+        return map;
+      }
+      const rows = await sql<{ id: number; telegram_id: string }[]>`
+        select id, telegram_id from users
+        where telegram_id = any(${[...telegramIds]}::text[])
+      `;
+      for (const row of rows) {
+        map.set(row.telegram_id, row.id);
+      }
+      return map;
     },
 
     async totals() {

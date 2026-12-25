@@ -11,12 +11,18 @@ export function requestLogger(logger: Logger) {
     .onAfterResponse({ as: "global" }, ({ request, set }) => {
       const start = startedAt.get(request);
       const durationMs = start === undefined ? 0 : Math.round(performance.now() - start);
+      const status = typeof set.status === "number" ? set.status : 200;
 
-      logger.info("request", {
+      const context = {
         method: request.method,
         path: new URL(request.url).pathname,
-        status: typeof set.status === "number" ? set.status : 200,
+        status,
         durationMs,
-      });
+      };
+      if (status >= 500 || durationMs >= 5000) {
+        logger.warn("request", context);
+        return;
+      }
+      logger.debug("request", context);
     });
 }

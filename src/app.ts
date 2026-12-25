@@ -14,6 +14,7 @@ import { createGateResponseRepository } from "@/repositories/gate-response.repos
 import { createBinLookup } from "@/integrations/bin-lookup";
 import { createProxyChecker } from "@/integrations/proxy-check";
 import { createHitNotifier } from "@/integrations/hit-notifier";
+import { createDailyRecorder } from "@/integrations/daily-recorder";
 import { createFallbackProxyPool } from "@/integrations/fallback-proxy";
 import { createLeaderboardRepository } from "@/repositories/leaderboard.repository";
 import { createFlipkartSessionRepository } from "@/repositories/flipkart-session.repository";
@@ -67,13 +68,16 @@ export function createApp(config: AppConfig) {
   const swiggySessionRepository = createSwiggySessionRepository(sql);
   const myntraSessionRepository = createMyntraSessionRepository(sql);
   const flipkartSessionRepository = createFlipkartSessionRepository(sql);
+  const recorder = createDailyRecorder(sql, logger, (telegramIds) =>
+    userRepository.idsByTelegramId(telegramIds),
+  );
   const checkouterService = createCheckouterService(
     createBinLookup(fetch),
     createHitNotifier(fetch),
   );
 
-  const gateController = createGateController(gateService);
-  const checkouterController = createCheckouterController(checkouterService);
+  const gateController = createGateController(gateService, recorder);
+  const checkouterController = createCheckouterController(checkouterService, recorder);
   const botController = createBotController(
     createBotService(userRepository, accountRepository, createProxyChecker()),
     createBatchService(
@@ -89,11 +93,15 @@ export function createApp(config: AppConfig) {
     createMyntraService(myntraSessionRepository, checkouterService, fallbackPool),
     createSwiggyService(swiggySessionRepository),
     createFlipkartService(flipkartSessionRepository, checkouterService),
+    recorder,
   );
 
   return new Elysia()
     .use(requestLogger(logger))
     .use(errorHandler(logger))
     .use(createHealthRoutes())
-    .use(createV1Routes(gateController, checkouterController, botController, config.botApiKey));
+    .use(createV1Routes(gateController, checkouterController, botController, config.botApiKey))
+    .onStop(async () => {
+      await recorder.close();
+    });
 }

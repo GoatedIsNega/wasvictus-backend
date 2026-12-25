@@ -10,11 +10,13 @@ export function createGateRoutes(controller: GateController) {
     )
     .get(
       "/gate/:gateName",
-      ({ params, query }) => controller.check(params.gateName, query.cc, query.proxy),
+      ({ params, query }) =>
+        controller.check(params.gateName, query.cc, query.proxy, query.telegramId),
       {
         query: t.Object({
           cc: t.String({ minLength: 1 }),
           proxy: t.Optional(t.String()),
+          telegramId: t.Optional(t.String()),
         }),
       },
     );

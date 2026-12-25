@@ -16,6 +16,7 @@ export function createCheckouterRoutes(controller: CheckouterController) {
           pno: t.Optional(t.String()),
           amount: t.Optional(t.String()),
           proxy: t.Optional(t.String()),
+          telegramId: t.Optional(t.String()),
         }),
       },
     );

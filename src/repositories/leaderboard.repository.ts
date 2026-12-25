@@ -69,23 +69,19 @@ export function createLeaderboardRepository(sql: Database): LeaderboardRepositor
           u.first_name,
           u.last_name,
           u.username,
-          count(*) filter (where r.status = 'live')::int as hits,
-          count(*)::int as checks
-        from check_results r
-        join check_batches b on b.id = r.batch_id
-        join users u on u.id = b.user_id
-        where r.created_at >= date_trunc('day', now())
-        group by u.id, u.telegram_id, u.first_name, u.last_name, u.username
-        having count(*) filter (where r.status = 'live') > 0
-        order by hits desc, checks asc, u.id asc
+          rd.charged::int as hits,
+          coalesce(st.daily_checks, 0)::int as checks
+        from rank_daily rd
+        join users u on u.id = rd.user_id
+        left join user_stats st on st.user_id = rd.user_id
+        where rd.day = current_date and rd.charged > 0
+        order by rd.charged desc, u.id asc
         limit ${limit}
       `;
       const totals = await sql<{ count: number }[]>`
-        select count(distinct b.user_id)::int as count
-        from check_results r
-        join check_batches b on b.id = r.batch_id
-        where r.created_at >= date_trunc('day', now())
-          and r.status = 'live'
+        select count(*)::int as count
+        from rank_daily
+        where day = current_date and charged > 0
       `;
       return {
         scope: "daily",
