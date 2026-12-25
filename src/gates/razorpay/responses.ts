@@ -167,7 +167,14 @@ const declinedCodes: readonly CodeEntry[] = [
   {
     code: "incorrect_card_expiry_date",
     label: "Incorrect Card Expiry Date",
-    phrases: ["incorrect card expiry date", "incorrect_card_expiry_date"],
+    phrases: [
+      "incorrect card expiry date",
+      "incorrect_card_expiry_date",
+      "card expiry is invalid",
+      "expiry is invalid",
+      "card expiry is incorrect",
+      "invalid expiry",
+    ],
   },
   {
     code: "authentication_failed",

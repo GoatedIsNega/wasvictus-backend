@@ -101,6 +101,32 @@ function createRequester(fetchImpl: typeof fetch, proxyUrl: string | undefined) 
   };
 }
 
+function extractFailDescription(text: string): string | undefined {
+  const trimmed = text.trim();
+  if (!trimmed) return undefined;
+  try {
+    const parsed = JSON.parse(trimmed) as Record<string, unknown>;
+    const error = parsed.error;
+    if (error && typeof error === "object") {
+      const record = error as Record<string, unknown>;
+      if (typeof record.description === "string" && record.description.trim()) {
+        return record.description.trim();
+      }
+    }
+    if (typeof parsed.description === "string" && parsed.description.trim()) {
+      return parsed.description.trim();
+    }
+  } catch {
+    const match =
+      trimmed.match(/"description"\s*:\s*"([^"]+)"/) ??
+      trimmed.match(/"message"\s*:\s*"([^"]+)"/);
+    if (match?.[1]) {
+      return match[1].trim();
+    }
+  }
+  return undefined;
+}
+
 export async function createRazorpayClient(deps: ClientDeps): Promise<RazorpayClient> {
   const request = createRequester(deps.fetch, deps.proxyUrl);
   const headers = baseHeaders(deps.fingerprint);
@@ -405,7 +431,12 @@ export async function createRazorpayClient(deps: ClientDeps): Promise<RazorpayCl
     try {
       payload = JSON.parse(embedded ?? text) as Record<string, unknown>;
     } catch {
-      return { kind: "failed", description: "PAYMENT_INVALID_RESPONSE", reason: "invalid_response" };
+      const description = extractFailDescription(text);
+      return {
+        kind: "failed",
+        description: description ?? "PAYMENT_INVALID_RESPONSE",
+        reason: description ? "server_error" : "invalid_response",
+      };
     }
 
     const razorpayPaymentId = payload.razorpay_payment_id;
