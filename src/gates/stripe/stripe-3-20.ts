@@ -198,7 +198,14 @@ export const gate: GateModule = {
       }
 
       return classifyPayload(confirmPayload);
-    } catch {
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "";
+      if (/PROXY|TUNNEL|ETIMEDOUT|ECONNRESET|ENOTFOUND|EAI_AGAIN|socket|fetch failed/i.test(message)) {
+        return responses.error(`PROXY_ERROR ${message}`);
+      }
+      if (/timeout/i.test(message)) {
+        return responses.error("REQUEST TIMEOUT");
+      }
       return responses.error("Gate request failed");
     }
   },
