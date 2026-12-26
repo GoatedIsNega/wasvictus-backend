@@ -288,6 +288,7 @@ export function classifyPayload(payload: unknown): GateResult {
       return classifyMessage(message);
     }
   }
-  const joined = messages.join(" ").trim();
-  return responses.error(joined ? joined.slice(0, 200) : "Unclassified response");
+  const human = messages.find((message) => /\s/.test(message) && message.length >= 8);
+  const fallback = human ?? messages.join(" ").trim();
+  return responses.error(fallback ? fallback.slice(0, 200) : "Unclassified response");
 }

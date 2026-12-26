@@ -158,29 +158,13 @@ export async function createRazorpayClient(deps: ClientDeps): Promise<RazorpayCl
       }
       return undefined;
     } catch {
-      return { description: "CANCEL_REQUEST_FAILED", reason: "connection_error" };
+      return { description: "Connection failed", reason: "connection_error" };
     }
   };
 
   const checkHtmlResult = (html: string): AuthOutcome | undefined => {
-    if (html.includes('class="show s"')) {
-      const match = html.match(/var data = (\{[^;]*\});/);
-      if (match?.[1]) {
-        try {
-          const data = JSON.parse(match[1]) as Record<string, unknown>;
-          const paymentId = data.razorpay_payment_id;
-          if (typeof paymentId === "string") {
-            return { kind: "success", paymentId };
-          }
-        } catch {
-          return { kind: "success" };
-        }
-      }
-      return { kind: "success" };
-    }
-    if (html.includes('class="show f"')) {
-      return { kind: "failed", description: "Payment Failed", reason: "show_f" };
-    }
+    // Parse the embedded `var data` first: Razorpay carries the real human
+    // reason there even when the page also renders `class="show f"`.
     const match = html.match(/var data = (\{.*?\});/s);
     if (match?.[1]) {
       const dataString = match[1].trim();
@@ -196,15 +180,41 @@ export async function createRazorpayClient(deps: ClientDeps): Promise<RazorpayCl
         const error = data.error;
         if (error && typeof error === "object") {
           const record = error as Record<string, unknown>;
+          const description =
+            typeof record.description === "string" && record.description.trim()
+              ? record.description.trim()
+              : "Payment Failed";
           return {
             kind: "failed",
-            description: typeof record.description === "string" ? record.description : "Payment Failed",
+            description,
             reason: typeof record.reason === "string" ? record.reason : "unknown",
           };
         }
       } catch {
-        return undefined;
+        void 0;
       }
+    }
+    if (html.includes('class="show s"')) {
+      const successMatch = html.match(/var data = (\{[^;]*\});/);
+      if (successMatch?.[1]) {
+        try {
+          const data = JSON.parse(successMatch[1]) as Record<string, unknown>;
+          const paymentId = data.razorpay_payment_id;
+          if (typeof paymentId === "string") {
+            return { kind: "success", paymentId };
+          }
+        } catch {
+          return { kind: "success" };
+        }
+      }
+      return { kind: "success" };
+    }
+    if (html.includes('class="show f"')) {
+      const description = extractFailDescription(html);
+      if (description) {
+        return { kind: "failed", description, reason: "show_f" };
+      }
+      return { kind: "failed", description: "Payment Failed", reason: "show_f" };
     }
     return undefined;
   };
@@ -288,7 +298,7 @@ export async function createRazorpayClient(deps: ClientDeps): Promise<RazorpayCl
         }).toString(),
       });
     } catch {
-      return { kind: "failed", description: "AUTH_CONNECTION_FAILED", reason: "connection_error" };
+      return { kind: "failed", description: "Connection failed", reason: "connection_error" };
     }
 
     let html = await response.text();
@@ -355,7 +365,7 @@ export async function createRazorpayClient(deps: ClientDeps): Promise<RazorpayCl
       if (polled) {
         return polled;
       }
-      return { kind: "failed", description: "PROCESSING_TIMEOUT", reason: "processing" };
+      return { kind: "failed", description: "Payment timed out", reason: "processing" };
     }
 
     const cancelled = await cancelPayment(paymentId);
@@ -365,7 +375,7 @@ export async function createRazorpayClient(deps: ClientDeps): Promise<RazorpayCl
       }
       return { kind: "failed", description: cancelled.description, reason: cancelled.reason };
     }
-    return { kind: "failed", description: "AUTH_UNKNOWN_RESPONSE", reason: "unknown" };
+    return { kind: "failed", description: "Authentication failed", reason: "unknown" };
   };
 
   const pay = async (card: {
@@ -422,7 +432,7 @@ export async function createRazorpayClient(deps: ClientDeps): Promise<RazorpayCl
         body: form.toString(),
       });
     } catch {
-      return { kind: "failed", description: "PAYMENT_CONNECTION_FAILED", reason: "connection_error" };
+      return { kind: "failed", description: "Connection failed", reason: "connection_error" };
     }
 
     const text = await response.text();
@@ -431,10 +441,13 @@ export async function createRazorpayClient(deps: ClientDeps): Promise<RazorpayCl
     try {
       payload = JSON.parse(embedded ?? text) as Record<string, unknown>;
     } catch {
+      if (response.status === 403 || /403 Forbidden|Access Denied/i.test(text)) {
+        return { kind: "failed", description: "Gateway blocked the request", reason: "blocked" };
+      }
       const description = extractFailDescription(text);
       return {
         kind: "failed",
-        description: description ?? "PAYMENT_INVALID_RESPONSE",
+        description: description ?? "Invalid payment response",
         reason: description ? "server_error" : "invalid_response",
       };
     }
@@ -463,7 +476,7 @@ export async function createRazorpayClient(deps: ClientDeps): Promise<RazorpayCl
         reason: typeof record.reason === "string" ? record.reason : "unknown",
       };
     }
-    return { kind: "failed", description: "PAYMENT_UNEXPECTED_RESPONSE", reason: "unexpected_response" };
+    return { kind: "failed", description: "Unexpected payment response", reason: "unexpected_response" };
   };
 
   return {
